@@ -27,7 +27,7 @@ dist/
 !**/.pixi/config.toml
 
 #! the lake's data: never in git (see fxt-lake/CLAUDE.md)
-fxt-lake/data/
+fxt-lake/data
 
 #! marimo
 __marimo__
