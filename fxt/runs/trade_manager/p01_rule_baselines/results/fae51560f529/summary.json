@@ -1,0 +1,29 @@
+{
+  "hash": "fae51560f529",
+  "created": "2026-12-08T04:46:10+00:00",
+  "label": "donchian_20_follow on GBPUSD (all years)",
+  "symbols": [
+    "GBPUSD"
+  ],
+  "years": [
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023
+  ],
+  "proposals_real": 4976,
+  "conclusions": [
+    "best policy on the real proposals: fixed[2R] at -0.028 R per trade (4926 trades, naive t -1.50, hit rate 35%, payoff 1.74)",
+    "no policy makes money on these proposals after costs",
+    "management spread: best minus worst policy = 0.025 R per trade on the real proposals, 0.012 on the random ones (policies differ in costs and holding time even without information; only a wider spread on the real proposals says management matters)",
+    "0 of 7 policies do better on the real proposals than on every random seed (3 seeds)",
+    "fixed[2R] is net positive in 4 of 11 years"
+  ]
+}

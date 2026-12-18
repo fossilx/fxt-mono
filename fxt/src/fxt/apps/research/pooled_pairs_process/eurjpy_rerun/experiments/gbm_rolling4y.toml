@@ -1,0 +1,48 @@
+# The GBM trial (gbm.toml) with a fixed-length training window: each fold trains on the
+# 4 calendar years before its test year instead of every earlier year. Tests whether the
+# GBM's late improvement (kept beat dropped by 4-12 bp in 2019, 2020, 2022, 2023; inverted
+# in 2017-2018) comes from the expanding window. A trial (counted).
+#
+# Why 4 years: EURJPY data starts in February 2012, so the expanding run's 2016 fold already
+# trained on 4 years (2012-2015, 1,719 rows). With a 4-year window that fold is the same in
+# both runs, and its predictions must match gbm.toml's exactly (a check, not a result). Every
+# later fold trains on ~2,400 rows, about what the inverted 2017-2018 folds had (2,298 and
+# 2,888) instead of the 3,514-5,937 the expanding run used in 2019-2023.
+#
+# Reading, fixed before the run (eurjpy-rerun results doc v1.2, notebook n02):
+# - window explains it: the 2019-2023 mean kept-minus-dropped falls to under half the
+#   expanding GBM's
+# - test years explain it (a regime): it stays at half or more with ~2,400 training rows
+# Only the [cv] table differs from gbm.toml; every stage is reused.
+name        = "eurjpy_cusum_h3_follow_gbm_rolling4y"
+description = "gbm.toml with a 4-year rolling training window instead of the expanding one"
+purpose     = "trial"
+symbols     = ["EURJPY"]
+
+[sampler]
+type   = "sampler/cusum"
+params = { h = 3.0, vol_span = 120, vol_warmup = 48 }    # the earlier CUSUM's vol settings
+
+[labeler]
+type   = "labeler/triple_barrier"
+params = { k = 1.0, vertical_bars = 48, side_rule = "follow", scan_interval = "1MIN" }
+
+[weighting]
+type = "weighting/uniqueness"
+
+[[features]]
+type = "feature_group/baseline"
+
+[cv]
+type   = "cv/walk_forward"
+params = { first_test_year = 2016, lockbox_year = 2024, window = { type = "rolling", years = 4 } }
+
+[model]
+type = "model/gbm"
+
+[sizer]
+type = "sizer/above_prior"
+
+[backtest]
+type   = "backtest/simple"
+params = { slippage_pips = 0.2 }

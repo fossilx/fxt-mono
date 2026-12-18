@@ -1,0 +1,34 @@
+{
+  "hash": "7ae4f1c9538f",
+  "created": "2026-12-08T04:43:18+00:00",
+  "label": "donchian_20_follow on EURJPY,EURUSD,GBPUSD,AUDUSD,USDJPY,EURGBP (all years)",
+  "symbols": [
+    "EURJPY",
+    "EURUSD",
+    "GBPUSD",
+    "AUDUSD",
+    "USDJPY",
+    "EURGBP"
+  ],
+  "years": [
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023
+  ],
+  "proposals_real": 30277,
+  "conclusions": [
+    "best policy on the real proposals: fixed[2R] at -0.036 R per trade (29959 trades, naive t -4.79, hit rate 35%, payoff 1.72)",
+    "no policy makes money on these proposals after costs",
+    "management spread: best minus worst policy = 0.026 R per trade on the real proposals, 0.017 on the random ones (policies differ in costs and holding time even without information; only a wider spread on the real proposals says management matters)",
+    "0 of 7 policies do better on the real proposals than on every random seed (18 seeds)",
+    "fixed[2R] is net positive in 1 of 11 years"
+  ]
+}

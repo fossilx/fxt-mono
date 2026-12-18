@@ -1,0 +1,83 @@
+[project]
+name = "fxt-lake"
+version = "0.1.0"
+description = "The fxt data lake: ingest source data, derive datasets, read them back."
+requires-python = ">=3.12"
+
+#! the real dependency list: anything that installs fxt-lake (fxt, fxt-journal,
+#! a plain pip/uv env) gets these. pixi.toml doesn't repeat them.
+dependencies = [
+    "click>=8.5.1,<9",
+    "duckdb>=2.0.1,<3",
+    "getch>=1.0,<2",
+    "inquirerpy>=0.3.4,<0.4",
+    "numpy>=2.5,<3",
+    "polars>=2.1.0,<3",
+    "pydantic>=2.14.4,<3",
+    "pydantic-settings>=2.16.3,<3",
+    "requests>=2.34,<3",
+    "rich>=15.0.0,<16",
+    "sqlite-utils>=4.2.1,<5",
+]
+
+[project.optional-dependencies]
+#! the CLI apps in fxtlake.apps
+apps = [
+    "dukascopy-python>=7.0.0,<8",
+    "rapidfuzz>=3.14.6,<4",
+    "textual>=8.2.8,<9",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fxtlake"]
+
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
+markers = [
+    "slow: walks the real lake / long-running",
+]
+
+
+[tool.ruff]
+indent-width = 4 #4 is default
+line-length = 120
+extend-exclude = [
+    "**/.pixi/**",
+    "**/tests/**",
+    "**/docs/**",
+    "**/examples/**",
+    "**/build/**",
+    "**/.git/**"
+]
+
+[tool.ruff.lint]
+#https://docs.astral.sh/ruff/settings/#lint_ignore
+ignore = [ 
+    "EXE001",  #Shebang is present but file is not executable
+    "EXE005",  #Shebang should be at the beginning of the file
+    "PLR2044", #Line with empty comment
+    "I001",    #Import block is un-sorted or un-formatted
+    "F401",    #Imported but unused
+    "D419",    #Docstring is empty
+    "DTZ001",  #`datetime.datetime()` called without a `tzinfo` argument
+    "DTZ005",  #`datetime.datetime.now()` called without a `tz` argument
+
+    "BLE001",  #this was flagged due to using a general Exception in catch block
+    "B010",    #stop it from yelling at me regarding using setattr(),
+
+    "SIM102",  #combine if statements
+    "SIM103",
+
+    "RUF022",  #sorting for __all__
+]
+
+[tool.ruff.lint.per-file-ignores]
+#! marimo notebooks: a cell shows its last expression and always ends with `return`
+"**/*.marimo.py" = ["B018", "PLR1711"]
+"**/*.ju.py" = ["B018", "E402"]   # jupytext notebooks: a bare last expression is the cell's output

@@ -1,0 +1,18 @@
+{
+  "hash": "e355f8488a0b",
+  "created": "2026-12-08T04:35:18+00:00",
+  "label": "gbm bandit on p01 55f8f943a624 (margin +0 R)",
+  "baseline": "55f8f943a624",
+  "conclusions": [
+    "[real] best fixed policy (chosen on training years): +0.006 R per proposal (t +0.26, 3706 proposals, 8 test years)",
+    "[real] select: +0.003 R per proposal, -0.003 vs best_fixed (paired t -0.24: not distinguishable from best_fixed); better in 5 of 8 years",
+    "[real] select_decline: accepts 81%, +0.010 R per proposal (t +0.54); under best_fixed, accepted beat declined by +0.018 R (t +0.43: no selection skill: it trades less, not better)",
+    "[real] gate: accepts 58%, +0.009 R per proposal (t +0.59); under best_fixed, accepted beat declined by +0.024 R (t +0.63: no selection skill: it trades less, not better)",
+    "[random] best fixed policy (chosen on training years): -0.013 R per proposal (t -1.08, 10795 proposals, 8 test years)",
+    "[random] select: -0.026 R per proposal, -0.013 vs best_fixed (paired t -1.62: not distinguishable from best_fixed); better in 2 of 8 years",
+    "[random] select_decline: accepts 72%, -0.009 R per proposal (t -0.88); under best_fixed, accepted beat declined by +0.029 R (t +1.05: no selection skill: it trades less, not better)",
+    "[random] gate: accepts 51%, +0.004 R per proposal (t +0.48); under best_fixed, accepted beat declined by +0.044 R (t +1.74: no selection skill: it trades less, not better)",
+    "note: when the fixed policy loses on average, declining everything (0 R) beats it; a decline variant only shows skill through its accepted-vs-declined gap",
+    "entry features don't pick the policy better than a fixed choice, on real or random proposals: no case yet for a learned manager on these inputs"
+  ]
+}

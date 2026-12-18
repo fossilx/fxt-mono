@@ -1,0 +1,29 @@
+{
+  "hash": "55f8f943a624",
+  "created": "2026-12-08T02:34:26+00:00",
+  "label": "donchian_20_follow on EURJPY (all years)",
+  "symbols": [
+    "EURJPY"
+  ],
+  "years": [
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023
+  ],
+  "proposals_real": 5057,
+  "conclusions": [
+    "best policy on the real proposals: breakeven_trail[1R,mid] at +0.016 R per trade (5011 trades, naive t +1.01, hit rate 45%, payoff 1.27)",
+    "the best policy is positive but not distinguishable from zero (naive t < 2, and trades overlap)",
+    "management spread: best minus worst policy = 0.047 R per trade on the real proposals, 0.025 on the random ones (policies differ in costs and holding time even without information; only a wider spread on the real proposals says management matters)",
+    "3 of 7 policies do better on the real proposals than on every random seed (3 seeds)",
+    "breakeven_trail[1R,mid] is net positive in 7 of 11 years"
+  ]
+}

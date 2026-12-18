@@ -1,0 +1,33 @@
+# CUSUM fires, traded in the direction they fired, managed by a triple barrier;
+# Every fire taken: the baseline (recorded as a control, not a trial).
+name        = "cusum_follow_take_all"
+description = "the same strategy, every fire taken: the baseline the meta-model must beat (a control)"
+purpose     = "control"
+symbols     = ["EURJPY"]
+
+[sampler]
+type   = "sampler/cusum"
+params = { h = 3.0 }
+
+[labeler]
+type   = "labeler/triple_barrier"
+params = { k = 1.0, vertical_bars = 48, side_rule = "follow" }
+
+[weighting]
+type = "weighting/uniqueness"
+
+[[features]]
+type = "feature_group/baseline"
+
+[cv]
+type   = "cv/walk_forward"
+params = { first_test_year = 2016, lockbox_year = 2024 }
+
+[model]
+type = "model/take_all"
+
+[sizer]
+type = "sizer/take_all"
+
+[backtest]
+type = "backtest/simple"

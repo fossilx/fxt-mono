@@ -1,0 +1,97 @@
+{
+  "data": "lake",
+  "synthetic_seed": 0,
+  "synthetic_years": [
+    2016,
+    2021
+  ],
+  "symbols": [
+    "AUDCAD",
+    "AUDCHF",
+    "AUDJPY",
+    "AUDNZD",
+    "AUDUSD",
+    "CADCHF",
+    "CADJPY",
+    "CHFJPY",
+    "EURAUD",
+    "EURCAD",
+    "EURCHF",
+    "EURGBP",
+    "EURJPY",
+    "EURNZD",
+    "EURUSD",
+    "GBPAUD",
+    "GBPCAD",
+    "GBPCHF",
+    "GBPJPY",
+    "GBPNZD",
+    "GBPUSD",
+    "NZDCAD",
+    "NZDCHF",
+    "NZDJPY",
+    "NZDUSD",
+    "USDCAD",
+    "USDCHF",
+    "USDJPY",
+    "USDSEK"
+  ],
+  "exclude": [
+    [
+      "EURCHF",
+      "2011-09-06",
+      "2015-02-01"
+    ]
+  ],
+  "years": [],
+  "exclude_years": [
+    2024
+  ],
+  "source_name": "dukascopy",
+  "market": "forex",
+  "source": {
+    "atr_bars": 20,
+    "stop_atr": 2.0,
+    "side_rule": "follow",
+    "interval": "4HOUR",
+    "trend_filter": "none",
+    "trend_tf": "1DAY",
+    "trend_fast": 20,
+    "trend_slow": 50,
+    "kind": "donchian",
+    "channel": 20,
+    "first_only": true
+  },
+  "broker": {
+    "decision_minutes": 60,
+    "max_hold_bars": 120,
+    "max_entry_delay_minutes": 5,
+    "atr_bars": 20,
+    "atr_hours": 4,
+    "default_stop_atr": 1.5,
+    "min_stop_atr": 0.25,
+    "min_stop_bp": 10.0,
+    "trail_atr": [
+      0.5,
+      1.0,
+      2.0
+    ],
+    "lock_r": 1.0,
+    "partial_close": true,
+    "min_fraction": 0.25,
+    "stop_only_tightens": true,
+    "slippage_pips": 0.2,
+    "commission_bp": 0.0,
+    "flat_on_weekend": true,
+    "weekend_close_hour": 20,
+    "weekend_open_hour": 22
+  },
+  "sides": "both",
+  "policies": [
+    {
+      "kind": "breakeven_trail"
+    }
+  ],
+  "random_seeds": 3,
+  "keep_steps": false
+}

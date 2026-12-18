@@ -1,0 +1,35 @@
+{
+  "baseline": "87734867ec27",
+  "policy": "breakeven_trail[1R,mid]",
+  "context": {
+    "ma_fast": 20,
+    "ma_slow": 50,
+    "atr_n": 14,
+    "slope_k": 5,
+    "sr_tf": "4HOUR",
+    "pivot_k": 3,
+    "sr_lookback_bars": 180,
+    "zone_atr": 0.5,
+    "cap_atr": 10.0
+  },
+  "kinds": [
+    "real",
+    "random"
+  ],
+  "model": "gbm",
+  "gbm": {
+    "num_boost_round": 150,
+    "learning_rate": 0.03,
+    "num_leaves": 7,
+    "max_depth": 3,
+    "min_data_in_leaf": 50,
+    "lambda_l2": 5.0,
+    "feature_fraction": 0.8,
+    "bagging_fraction": 0.8,
+    "seed": 42
+  },
+  "ridge_alpha": 10.0,
+  "margin_r": 0.0,
+  "first_test_year": null,
+  "min_train_years": 3
+}

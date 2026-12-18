@@ -1,0 +1,23 @@
+{
+  "baseline": "7ae4f1c9538f",
+  "kinds": [
+    "real",
+    "random"
+  ],
+  "model": "gbm",
+  "gbm": {
+    "num_boost_round": 150,
+    "learning_rate": 0.03,
+    "num_leaves": 7,
+    "max_depth": 3,
+    "min_data_in_leaf": 50,
+    "lambda_l2": 5.0,
+    "feature_fraction": 0.8,
+    "bagging_fraction": 0.8,
+    "seed": 42
+  },
+  "ridge_alpha": 10.0,
+  "margin_r": 0.0,
+  "first_test_year": null,
+  "min_train_years": 3
+}

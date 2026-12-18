@@ -1,0 +1,25 @@
+{
+  "hash": "e7c5e4a4f51d",
+  "created": "2026-12-08T07:24:30+00:00",
+  "label": "entry context on p01 87734867ec27 under breakeven_trail[1R,mid] (gbm)",
+  "baseline": "87734867ec27",
+  "conclusions": [
+    "[real] H1 daily trend with vs against: -0.032 vs -0.047 R (diff +0.015, t +0.64: no clear difference; n 14755 / 11241)",
+    "[real] H2 4-hour trend with vs against: -0.036 vs +0.008 R (diff -0.044, t -1.12: no clear difference; n 22191 / 1259)",
+    "[real] H3 hourly trend with vs against: too few proposals in a group",
+    "[real] H4 room to the zone ahead: top vs bottom third: -0.038 vs -0.044 R (diff +0.007, t +0.33: no clear difference; n 13190 / 12373)",
+    "[real] H5 zone behind: strong (>=2) vs weak (<=1): -0.041 vs -0.038 R (diff -0.003, t -0.28: no clear difference; n 23074 / 14044)",
+    "[random] H1 daily trend with vs against: -0.032 vs -0.038 R (diff +0.006, t +0.22: no clear difference; n 39130 / 38990)",
+    "[random] H2 4-hour trend with vs against: -0.013 vs -0.062 R (diff +0.049, t +1.96: no clear difference; n 40494 / 39398)",
+    "[random] H3 hourly trend with vs against: -0.035 vs -0.036 R (diff +0.002, t +0.08: no clear difference; n 40594 / 39799)",
+    "[random] H4 room to the zone ahead: top vs bottom third: -0.039 vs -0.047 R (diff +0.008, t +1.08: no clear difference; n 37004 / 37004)",
+    "[random] H5 zone behind: strong (>=2) vs weak (<=1): -0.042 vs -0.031 R (diff -0.011, t -1.35: no clear difference; n 65930 / 45081)",
+    "[real] filter on entry: accepts 20%, accepted -0.025 (t -1.24) vs declined -0.044 R (gap +0.018, t +0.91: no selection skill; gap positive in 3/8 years)",
+    "[real] filter on entry+context: accepts 19%, accepted -0.023 (t -1.16) vs declined -0.044 R (gap +0.021, t +1.03: no selection skill; gap positive in 5/8 years)",
+    "[real] adding the context features changes the filter's gap by +0.002 R",
+    "[random] filter on entry: accepts 17%, accepted -0.040 (t -2.50) vs declined -0.041 R (gap +0.001, t +0.03: no selection skill; gap positive in 4/8 years)",
+    "[random] filter on entry+context: accepts 16%, accepted -0.052 (t -2.95) vs declined -0.038 R (gap -0.014, t -0.72: no selection skill; gap positive in 2/8 years)",
+    "[random] adding the context features changes the filter's gap by -0.014 R",
+    "H1 came partly from looking at p01's six pairs: on those pairs it's a development result; it counts as evidence only on the confirmation pairs (README)"
+  ]
+}

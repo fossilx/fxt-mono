@@ -1,0 +1,35 @@
+{
+  "hash": "4c53910827e3",
+  "created": "2026-12-08T06:03:39+00:00",
+  "label": "donchian_20_4h_follow on EURJPY,EURUSD,GBPUSD,AUDUSD,USDJPY,EURGBP (all years)",
+  "symbols": [
+    "EURJPY",
+    "EURUSD",
+    "GBPUSD",
+    "AUDUSD",
+    "USDJPY",
+    "EURGBP"
+  ],
+  "years": [
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023
+  ],
+  "proposals_real": 8105,
+  "conclusions": [
+    "best policy on the real proposals: breakeven_trail[1R,mid] at -0.017 R per trade (8011 trades, naive t -1.63, hit rate 48%, payoff 1.04)",
+    "no policy makes money on these proposals after costs",
+    "management spread: best minus worst policy = 0.000 R per trade on the real proposals",
+    "0 of 1 policies do better on the real proposals than on every random seed (15 seeds)",
+    "random proposals under breakeven_trail[1R,mid]: longs -0.021, shorts -0.001 R per trade (a gap between the sides is the pair's drift)",
+    "breakeven_trail[1R,mid] is net positive in 4 of 11 years"
+  ]
+}

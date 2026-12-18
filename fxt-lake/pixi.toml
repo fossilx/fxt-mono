@@ -1,0 +1,51 @@
+[workspace]
+authors = ["fossilx"]
+channels = ["conda-forge"]
+name = "fxt-lake"
+platforms = ["linux-64"]
+version = "0.1.0"
+
+
+[environments]
+default = { features = ["apps"], solve-group = "main" }
+lib = { features = [], solve-group = "main" }   # no `apps` extra: tests here fail if
+                                                # library code imports an app-only dep
+
+
+[activation.env]
+PYTHONTZPATH = "$CONDA_PREFIX/share/zoneinfo"   # time zone support
+FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/data"         # see fxtlake.settings
+
+
+#! runtime deps live in pyproject.toml; only python + tools here
+[dependencies]
+python = ">=3.15.2,<3.16"
+tzdata = ">=2026e,<2027a"
+pytest = ">=9.2.0,<10"
+ruff = ">=0.17.6,<0.18"
+
+[pypi-dependencies]
+fxt-lake = { path = ".", editable = true }
+
+
+#======================================================================(70)
+# tasks
+#----------------------------------------------------------------------(70)
+[tasks]
+test     = "pytest -m 'not slow'"
+test-slow = "pytest -m slow"
+test-all = "pytest"
+migrate-downloads = "python scripts/migrate_downloads.py"   # one-off, see fxtlake.ingest.migrate
+
+
+#======================================================================(70)
+# group: apps
+#----------------------------------------------------------------------(70)
+[feature.apps.pypi-dependencies]
+fxt-lake = { path = ".", editable = true, extras = ["apps"] }
+
+[feature.apps.tasks]
+ingest     = "python -m fxtlake.apps.ingest"
+derive     = "python -m fxtlake.apps.derive"
+custom     = "python -m fxtlake.apps.custom"
+lake-check = "python -m fxtlake.apps.lakecheck"

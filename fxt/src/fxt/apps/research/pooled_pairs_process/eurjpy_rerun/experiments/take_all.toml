@@ -1,0 +1,34 @@
+# The earlier EURJPY baseline (ML pipeline spec v3 §9.5, first row): every CUSUM
+# fire taken, full size. A control: recorded, but not counted as a trial.
+name        = "eurjpy_cusum_h3_follow_take_all"
+description = "CUSUM h=3 (vol span 120, warmup 48) follow, triple barrier k=1 N=48 on 1MIN, take all"
+purpose     = "control"
+symbols     = ["EURJPY"]
+
+[sampler]
+type   = "sampler/cusum"
+params = { h = 3.0, vol_span = 120, vol_warmup = 48 }    # the earlier CUSUM's vol settings
+
+[labeler]
+type   = "labeler/triple_barrier"
+params = { k = 1.0, vertical_bars = 48, side_rule = "follow", scan_interval = "1MIN" }
+
+[weighting]
+type = "weighting/uniqueness"
+
+[[features]]
+type = "feature_group/baseline"
+
+[cv]
+type   = "cv/walk_forward"
+params = { first_test_year = 2016, lockbox_year = 2024 }
+
+[model]
+type = "model/take_all"
+
+[sizer]
+type = "sizer/take_all"
+
+[backtest]
+type   = "backtest/simple"
+params = { slippage_pips = 0.2 }

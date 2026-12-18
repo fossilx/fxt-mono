@@ -1,0 +1,46 @@
+#! misc
+.tmp
+.vscode
+.old
+.patches
+___*
+.directory
+
+#! secrets (fxt.env etc.)
+*.env
+.env
+.env.*
+!.env.example
+
+#! python
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+#! pixi environments (one per project)
+**/.pixi/*
+!**/.pixi/config.toml
+
+#! the lake's data: never in git (see fxt-lake/CLAUDE.md)
+fxt-lake/data/
+
+#! marimo
+__marimo__
+
+#! jupyter (fxt)
+fxt/jupyter/.jupyter/lab/
+fxt/jupyter/.jupyter/serverconfig/
+*.ipynb
+*.ipynb_checkpoints*
+
+#! research runs (fxt): datasets and run outputs stay local; .db files are tracked for now
+fxt/runs/**/data/
+fxt/runs/**/artifacts/
+fxt/runs/**/*.db-wal
+fxt/runs/**/*.db-shm
+fxt/runs/**/results/**/*.parquet
