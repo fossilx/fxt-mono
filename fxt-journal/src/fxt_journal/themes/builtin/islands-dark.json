@@ -1,0 +1,37 @@
+{
+    "id": "islands-dark",
+    "name": "Islands Dark",
+    "extends": "dark",
+    "description": "After IntelliJ IDEA's Islands Dark, via the 'Islands Theme (IntelliJ-inspired)' VS Code extension by andreashuthe: dark islands (#191A1C) on a lighter frame (#26282C), IntelliJ blue accent.",
+    "colors": {
+        "bg": "#26282C",
+        "surface": "#191A1C",
+        "surfaceAlt": "#1F2024",
+        "surfaceHover": "#2B2D31",
+        "border": "#33353B",
+        "borderStrong": "#40434A",
+        "text": "#D1D3D9",
+        "textMuted": "#9FA2A8",
+        "textFaint": "#6F737A",
+        "accent": "#3871E1",
+        "accentHover": "#4A80EA",
+        "accentText": "#FFFFFF",
+        "accentSoft": "#233558",
+        "positive": "#73BD79",
+        "negative": "#F57E84",
+        "warning": "#F2C55C",
+        "titleBar": "#26282C",
+        "windowButtonBg": "#33353B",
+        "windowButtonHoverBg": "#40434A"
+    },
+    "chart": {
+        "background": "@surface",
+        "text": "@textMuted",
+        "grid": "#232428",
+        "crosshair": "#4B5059",
+        "revealShade": "#14F2C55C",
+        "drawingCarried": "#9FA2A8",
+        "drawingPurple": "#A771BF",
+        "drawingGray": "#9FA2A8"
+    }
+}

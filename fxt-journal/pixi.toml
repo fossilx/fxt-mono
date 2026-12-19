@@ -1,0 +1,42 @@
+[workspace]
+name = "fxt-journal"
+channels = ["conda-forge"]
+# Each platform declares the system it targets (pixi "virtual packages"). PySide6 6.12 wheels need
+# glibc 2.34+ on Linux (manylinux_2_34) and macOS 14+; pixi's defaults are lower (glibc 2.28, older
+# macOS), which made it silently fall back to an older PySide6 for every platform.
+platforms = [
+    { subdir = "linux-64", glibc = "2.34" },
+    "win-64",
+    { subdir = "osx-arm64", macos = "14.0" },
+    { subdir = "osx-64", macos = "14.0" },
+]
+
+[dependencies]
+python = "3.13.*"
+
+# Ranges match the versions the app is tested with; the upper bounds stop silent major upgrades.
+# PySide6 is pinned to a minor series because QML/Qt behavior can change between minors.
+# Exact versions live in pixi.lock (commit it); change these ranges deliberately and re-run tests.
+[pypi-dependencies]
+fxt-journal = { path = ".", editable = true }
+pyside6 = ">=6.12.1,<6.13"
+pydantic = ">=2.13,<3"
+polars = ">=2.2,<3"
+platformdirs = ">=4.13,<5"
+markdown-it-py = ">=4.2,<5"
+mdit-py-plugins = ">=0.7,<0.8"
+linkify-it-py = ">=2.2,<3"
+pygments = ">=2.21,<3"
+duckdb = ">=2.0,<3"
+pyarrow = ">=20"
+keyring = ">=25,<26"
+
+[feature.dev.pypi-dependencies]
+pytest = ">=8.0,<10"
+
+[environments]
+default = { features = ["dev"], solve-group = "default" }
+
+[tasks]
+app = "python -m fxt_journal"
+test = "pytest -q"

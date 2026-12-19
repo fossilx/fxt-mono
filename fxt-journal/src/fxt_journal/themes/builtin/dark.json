@@ -1,0 +1,61 @@
+{
+    "id": "dark",
+    "name": "Dark",
+    "mode": "dark",
+    "colors": {
+        "bg": "#0e1116",
+        "surface": "#151a21",
+        "surfaceAlt": "#1b212a",
+        "surfaceHover": "#212833",
+        "border": "#262d38",
+        "borderStrong": "#353e4c",
+        "text": "#e6e9ef",
+        "textMuted": "#8b94a3",
+        "textFaint": "#5d6675",
+        "accent": "#4f8cff",
+        "accentHover": "#6a9dff",
+        "accentText": "#ffffff",
+        "accentSoft": "#1c2a45",
+        "positive": "#26a69a",
+        "negative": "#ef5350",
+        "warning": "#f0b429",
+        "titleBar": "#0b0e12",
+        "backdrop": "#99000000",
+        "shadow": "#80000000",
+        "windowCloseHover": "#e81123",
+        "windowCloseHoverText": "#ffffff",
+        "windowButtonBg": "@border",
+        "windowButtonHoverBg": "@borderStrong",
+        "macClose": "#ff5f57",
+        "macMinimize": "#febc2e",
+        "macZoom": "#28c840",
+        "macGlyph": "#99000000"
+    },
+    "chart": {
+        "background": "@surface",
+        "text": "@textMuted",
+        "grid": "#1c222b",
+        "upCandle": "@positive",
+        "downCandle": "@negative",
+        "crosshair": "#5c6675",
+        "cutoffMarker": "@warning",
+        "revealShade": "#14f0b429",
+        "drawing": "@accent",
+        "drawingCarried": "#9aa3b0",
+        "drawingText": "@text",
+        "drawingBlue": "@accent",
+        "drawingGreen": "@positive",
+        "drawingRed": "@negative",
+        "drawingYellow": "@warning",
+        "drawingPurple": "#a78bfa",
+        "drawingGray": "#9aa3b0"
+    },
+    "radius": {
+        "sm": 4,
+        "md": 8,
+        "lg": 12
+    },
+    "spacing": {
+        "unit": 4
+    }
+}

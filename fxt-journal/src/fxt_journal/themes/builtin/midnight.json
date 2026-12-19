@@ -1,0 +1,19 @@
+{
+    "id": "midnight",
+    "name": "Midnight",
+    "extends": "dark",
+    "colors": {
+        "bg": "#0a0d14",
+        "surface": "#10141f",
+        "surfaceAlt": "#161b29",
+        "surfaceHover": "#1c2233",
+        "border": "#1f2638",
+        "accent": "#8b7cff",
+        "accentHover": "#a093ff",
+        "accentSoft": "#221f45",
+        "titleBar": "#07090e"
+    },
+    "chart": {
+        "grid": "#151a28"
+    }
+}

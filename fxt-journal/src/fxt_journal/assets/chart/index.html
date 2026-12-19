@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+    @font-face { font-family: "Inter"; src: url("../fonts/Inter-Regular.ttf"); font-weight: 400; }
+    @font-face { font-family: "Inter"; src: url("../fonts/Inter-Medium.ttf"); font-weight: 500; }
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: transparent; }
+    #chart { position: absolute; inset: 0; }
+    #overlay { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+    .shade { position: absolute; top: 0; bottom: 26px; }
+    .marker { position: absolute; top: 0; bottom: 26px; width: 0; border-left: 1px dashed; }
+    .marker span {
+        position: absolute; top: 4px; left: 4px; font: 500 10px Inter, sans-serif;
+        padding: 1px 5px; border-radius: 3px; white-space: nowrap;
+    }
+    .draw-editor {
+        position: absolute; z-index: 5; min-width: 120px; resize: none; overflow: hidden;
+        font: 500 12px Inter, sans-serif; line-height: 15px; padding: 2px 4px;
+        border: 1px solid; border-radius: 3px; outline: none;
+    }
+    .style-bar {
+        position: absolute; top: 6px; z-index: 6; display: none; align-items: center; gap: 2px;
+        padding: 3px 4px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line);
+        box-shadow: 0 2px 8px rgba(0,0,0,0.25); color: var(--fg);
+    }
+    .style-bar button {
+        width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent;
+        color: inherit; display: flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .style-bar button:hover { background: var(--line); }
+    .style-bar .mk-name {
+        width: 110px; height: 24px; margin: 0 2px; padding: 0 6px; border-radius: 4px;
+        border: 1px solid var(--line); background: transparent; color: var(--fg);
+        font: 12px ui-monospace, "Fira Code", monospace; outline: none;
+    }
+    .style-bar .mk-name:focus { border-color: var(--accent); }
+    .style-bar .mk-name.bad { border-color: #ef5350; color: #ef5350; }
+    .style-bar button.on { color: var(--accent); background: var(--line); }
+    .style-bar button.sw::after {
+        content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--c);
+    }
+    .style-bar button.sw.on { box-shadow: inset 0 0 0 1.5px var(--fg); background: transparent; }
+    .style-bar .sep { width: 1px; height: 16px; margin: 0 3px; background: var(--line); }
+    .ctx-menu {
+        position: absolute; z-index: 7; min-width: 200px; padding: 4px; border-radius: 6px;
+        background: var(--bg); border: 1px solid var(--line); color: var(--fg);
+        box-shadow: 0 4px 14px rgba(0,0,0,0.3); font: 12px Inter, sans-serif;
+    }
+    .ctx-menu button {
+        display: flex; justify-content: space-between; width: 100%; padding: 6px 8px; border: 0;
+        border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer;
+    }
+    .ctx-menu button:hover { background: var(--line); }
+    .ctx-menu .hint, .ctx-menu .hint-row { opacity: 0.55; }
+    .ctx-menu .hint-row { padding: 4px 8px 2px; font-size: 11px; }
+    #empty {
+        position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+        font: 12px Inter, sans-serif; opacity: 0.7;
+    }
+    /* pointer feedback (spec 11, "Cursors"); overrides the library's own cursors */
+    #chart { cursor: crosshair; }   /* plot; inherited, so drawings' hover cursors still apply */
+    #chart.cur-ew, #chart.cur-ew * { cursor: ew-resize !important; }
+    #chart.cur-ns, #chart.cur-ns * { cursor: ns-resize !important; }
+    #chart.cur-grab, #chart.cur-grab * { cursor: grabbing !important; }
+</style>
+</head>
+<body>
+<div id="chart"></div>
+<div id="overlay"></div>
+<div id="empty">No data</div>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="vendor/lightweight-charts.standalone.production.js"></script>
+<script src="drawings.js"></script>
+<script src="chart.js"></script>
+</body>
+</html>

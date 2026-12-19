@@ -1,0 +1,35 @@
+{
+    "id": "light",
+    "name": "Light",
+    "extends": "dark",
+    "mode": "light",
+    "colors": {
+        "bg": "#f4f5f7",
+        "surface": "#ffffff",
+        "surfaceAlt": "#f0f2f5",
+        "surfaceHover": "#e8ebf0",
+        "border": "#dde1e7",
+        "borderStrong": "#c5cbd4",
+        "text": "#1a1f27",
+        "textMuted": "#5b6472",
+        "textFaint": "#8f98a6",
+        "accent": "#2f6fe4",
+        "accentHover": "#1f5fd4",
+        "accentText": "#ffffff",
+        "accentSoft": "#e3ecfc",
+        "positive": "#089981",
+        "negative": "#e53935",
+        "warning": "#c88a00",
+        "titleBar": "#e9ecf0",
+        "backdrop": "#66000000",
+        "shadow": "#40000000"
+    },
+    "chart": {
+        "grid": "#eef0f3",
+        "crosshair": "#9aa3b0",
+        "revealShade": "#18c88a00",
+        "drawingCarried": "#7d8796",
+        "drawingPurple": "#7c3aed",
+        "drawingGray": "#6b7280"
+    }
+}
