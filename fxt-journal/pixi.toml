@@ -11,6 +11,11 @@ platforms = [
     { subdir = "osx-64", macos = "14.0" },
 ]
 
+
+[activation.env]
+FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../fxt-lake/data"   # see fxtlake.settings
+
+
 [dependencies]
 python = "3.13.*"
 

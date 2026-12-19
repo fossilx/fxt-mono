@@ -10,6 +10,15 @@ plugins, addresses, **data sources** (synthetic data or your fxt data lake, per 
 strategy, **Currency Strength** (see below).
 The full design spec lives in the `fxt-journal` claude.ai Project (`spec/00-overview.md` onward).
 
+## Deployment notes
+Tried to use claude to create a deployment task fir pixi but it had issues. The
+compiletime for testing took a while within claude. See the end of this convo:
+
+https://claude.ai/share/3c7adf54-ca7f-46f8-b6e9-31f4fd818a46
+
+Going to wait until later to try to fix it.
+
+
 ## Run
 
 ```bash

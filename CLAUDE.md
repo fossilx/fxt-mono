@@ -7,6 +7,9 @@ with its own environment; run commands from inside the project's folder.
 |---------------|----------------------------------------|------------|
 | `fxt-lake/`   | data lake: ingest, derive, read        | `fxtlake`  |
 | `fxt/`        | ML research + trade management         | `fxt`      |
+| `fxt-journal/`| gui app for training/strat dev         |            |
+
+
 
 ## Dependency rules
 
@@ -15,6 +18,10 @@ with its own environment; run commands from inside the project's folder.
 - New lake code goes in `fxtlake` only if it makes sense without `fxt`
   (raw data, bars, custom series, metadata). Anything with research choices
   (features, events, labels, weights) goes in `fxt`.
+
+- `fxt-journal` might depend on `fxtlake` in the future
+
+
 
 ## Running things
 
