@@ -34,6 +34,7 @@ tests/
 - Settings (spec 60): built-in sections in `settings/builtin.py` (dotted AppSettings keys), plugin/strategy sections generated from pydantic models (`settings/schema.py`). Layers: session → user → default. `prefs` bridge (qt/settings_bridge.py) feeds SettingsDialog.qml. Strategy settings reach panels via `Strategy.setting_bindings` → `PanelView.bound/bindings`.
 - Pages (spec 06): strategies describe pages as data (`core/pages.py`); never page-level QML. Custom UI = a panel type (`qt/qml/panels/PanelHost.qml` picks the renderer). Everything user-made is keyed by row id, never page id.
 - Rendered notes: `app/markdown_html.py` (markdown-it → Qt rich-text HTML, no Qt) + `qt/notes_render.py` (`markdown` bridge). Qt rich text is an HTML 4 subset: style inline, use one-cell tables for boxes/bars, check changes on a screenshot.
+- Shutdown order (qt/app.py `shutdown`): the QML engine must be destroyed (`shiboken6.delete`) while the bridges (context properties) are still alive. Never rely on `del engine`: a stray reference keeps it until interpreter exit, bridges die first, and every binding logs "Cannot read property ... of null". New bridges go on `app` and in `shutdown`'s list.
 - Code style: 4-space indentation everywhere (Python, QML, JS).
 
 ## Commands

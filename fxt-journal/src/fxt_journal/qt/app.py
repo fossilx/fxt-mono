@@ -135,5 +135,22 @@ def main(argv: list[str] | None = None) -> int:
     if not engine.rootObjects():
         return 1
     code = app.exec()
-    del engine          # tear down QML before the bridges it binds to
+    shutdown(app, engine)
     return code
+
+
+def shutdown(app, engine) -> None:
+    """Destroy the QML engine (and its windows) while the bridges it binds to are still alive.
+
+    `del engine` is not enough: any stray Python reference (e.g. a frame kept alive by a caught
+    exception's traceback) keeps the engine until interpreter exit, when Python frees objects in
+    no particular order. Bridges then die first, their context properties turn null, and every
+    live binding logs "Cannot read property ... of null". Deleting the C++ object directly makes
+    the order explicit: QML first, then the bridges.
+    """
+    import shiboken6
+    if shiboken6.isValid(engine):
+        shiboken6.delete(engine)
+    for name in ("_bridges", "_markdown", "_plugins", "_prefs", "_sources", "_icons"):
+        if hasattr(app, name):
+            delattr(app, name)
