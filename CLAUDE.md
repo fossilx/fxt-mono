@@ -51,9 +51,8 @@ pixi run test   #possible alias: pixi run tests
 This command should run the tests you will normally be using.
 
 For complex libs with different test groups, additional test tasks may be added
-with names in the format: `test-<GROUP>`. For example, `fxt-lab` has two
-designations: normal tests and slow tests, and provides the commands:
-
+with names in the format: `test-<GROUP>`. For example, `fxt-lake` and `fxt-lab` 
+have two designations: normal tests and slow tests, and provides the commands:
 ```sh
 pixi run test
 pixi run test-slow
@@ -73,7 +72,7 @@ pixi run app
 Each project can also provide custom command-line apps. They should be
 documented to some degree in their relevant projects. 
 
-For example, the `fxt-data` project should include term utils for:
+For example, the `fxt-lake` project should include term utils for:
 - ingesting data into the lake
   - downloading
   - consolidation/prep
