@@ -6,7 +6,7 @@ with its own environment; run commands from inside the project's folder.
 | folder        | what                                   | package    |
 |---------------|----------------------------------------|------------|
 | `fxt-lake/`   | data lake: ingest, derive, read        | `fxtlake`  |
-| `fxt-lab/`    | ML research + trade management + experiments | `fxt`      |
+| `fxt-lab/`    | experiments for ML and manual trading  | `fxtlab`   |
 | `fxt-journal/`| gui app for training/strat dev         |            |
 
 
@@ -27,15 +27,36 @@ with its own environment; run commands from inside the project's folder.
 
 ## Running things
 
+Each project should have a similar structure and set of pixi tasks depending
+on what it is. From within each project dir, you should be able to run...
+
+For testing: 
+  - `pixi run test` or `pixi run tests` (all but slow)
+  - `pixi run test-slow` (just slow, may access datalake)
+  - `pixi run test-all` (both normal, and slow)
+
+If the project has a single entry point:
+- `pixi run app`
+
+Each project can also provide custom command-line apps. They should be
+documented to some degree in their relevant projects. For example, the 
+`fxt-data` project should include apps for:
+- injesting data into the lake
+- creating derived series -- ie OHLC bars (1min, 1hr, etc)
+
+
+For testing
 ```bash
+#tests
 cd fxt-lake && pixi run test      # or: pixi run --manifest-path fxt-lake/pixi.toml test
 cd fxt-lab && pixi run test
+cd fxt-journal && pixi run test
 
-#for the journal:
+#for apps:
 cd fxt-journal && pixi run app
 ```
 
-`pixi run test-all` includes slow tests that read the real lake.
+
 
 ## The lake's data
 
