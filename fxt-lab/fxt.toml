@@ -1,0 +1,14 @@
+#see fxtlab/settings.py ~ Settings()
+#the sections here correspond to field names
+
+
+
+[paths]
+#root:Path = Field(default_factory=find_project_root)
+#i updated the PathSettings object -- see fxtlab/paths.py
+
+
+
+#! files with possible additions:
+#  fxt/data/schemas.py
+#  fxt/data/paths.py

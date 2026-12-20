@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "The fxt data lake: ingest source data, derive datasets, read them back."
 requires-python = ">=3.12"
 
-#! the real dependency list: anything that installs fxt-lake (fxt, fxt-journal,
+#! the real dependency list: anything that installs fxt-lake (fxt-lab, fxt-journal,
 #! a plain pip/uv env) gets these. pixi.toml doesn't repeat them.
 dependencies = [
     "click>=8.5.1,<9",

@@ -1,0 +1,43 @@
+{
+  "symbols": [
+    "EURJPY"
+  ],
+  "years": [],
+  "exclude_years": [
+    2024
+  ],
+  "source_name": "dukascopy",
+  "market": "forex",
+  "source": {
+    "channel": 20,
+    "atr_bars": 20,
+    "stop_atr": 2.0,
+    "side_rule": "follow",
+    "first_only": true
+  },
+  "broker": {
+    "decision_minutes": 60,
+    "max_hold_bars": 120,
+    "max_entry_delay_minutes": 5,
+    "atr_bars": 20,
+    "default_stop_atr": 1.5,
+    "min_stop_atr": 0.25,
+    "trail_atr": [
+      0.5,
+      1.0,
+      2.0
+    ],
+    "lock_r": 1.0,
+    "partial_close": true,
+    "min_fraction": 0.25,
+    "stop_only_tightens": true,
+    "slippage_pips": 0.2,
+    "commission_bp": 0.0,
+    "flat_on_weekend": true,
+    "weekend_close_hour": 20,
+    "weekend_open_hour": 22
+  },
+  "policies": [],
+  "random_seeds": 3,
+  "keep_steps": false
+}

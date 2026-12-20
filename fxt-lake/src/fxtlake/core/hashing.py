@@ -20,7 +20,7 @@ Canonical form
 - floats use Python's shortest round-trip repr, so 0.1 -> "0.1" on every run
 
 Anything that makes the payload itself unstable (sets, int-vs-float unions)
-has to be stopped before this point; see fxt.research.core.hashing (check_hash_rules).
+has to be stopped before this point; see fxtlab.research.core.hashing (check_hash_rules).
 """
 
 #!================================================================================(80)

@@ -32,15 +32,15 @@ fxt-lake/data
 #! marimo
 __marimo__
 
-#! jupyter (fxt)
-fxt/jupyter/.jupyter/lab/
-fxt/jupyter/.jupyter/serverconfig/
+#! jupyter (fxt-lab)
+fxt-lab/jupyter/.jupyter/lab/
+fxt-lab/jupyter/.jupyter/serverconfig/
 *.ipynb
 *.ipynb_checkpoints*
 
-#! research runs (fxt): datasets and run outputs stay local; .db files are tracked for now
-fxt/runs/**/data/
-fxt/runs/**/artifacts/
-fxt/runs/**/*.db-wal
-fxt/runs/**/*.db-shm
-fxt/runs/**/results/**/*.parquet
+#! research runs (fxt-lab): datasets and run outputs stay local; .db files are tracked for now
+fxt-lab/runs/**/data/
+fxt-lab/runs/**/artifacts/
+fxt-lab/runs/**/*.db-wal
+fxt-lab/runs/**/*.db-shm
+fxt-lab/runs/**/results/**/*.parquet

@@ -1,6 +1,6 @@
 # fxt-lake (`fxtlake`)
 
-The data lake. Self-contained: no imports from `fxt`.
+The data lake. Self-contained: no imports from `fxtlab`.
 
 ## Layout
 

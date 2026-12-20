@@ -25,7 +25,7 @@ the other pairs, which is off by no more than the pairs disagree (about fit_rms_
 It's solved on price *levels*, not accumulated returns, so a value depends only on that
 minute's prices: years build independently and an error never carries forward. The same
 idea on returns, with adjustable parameters, is in
-fxt.apps.research.manual.common.strength (for experiments).
+fxtlab.apps.research.manual.common.strength (for experiments).
 
 - A pair with no bar keeps its last close for up to `max_stale_min` minutes.
 - A minute gets a row only if EVERY currency has at least `min_pairs` usable pairs. Dropping
