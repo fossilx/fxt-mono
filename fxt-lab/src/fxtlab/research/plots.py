@@ -25,7 +25,7 @@ Stages
     uniqueness_hist(weights)                      distribution of uniqueness
     folds_timeline(evaluation)                    train / test per fold
     cumulative_pnl(evals), fold_bars(evals, m)    one or more evaluations or recorded runs
-    moves_figure(moves, bars, start, end)         buy moves (aggregators.moves) shaded over price
+    moves_figure(moves, bars, start, end)         buy / sell moves (aggregators.moves) shaded over price
     lake_moves_figure(lake, symbol, moves, ...)   the same, loading the lake's bars for the range
 """
 
@@ -63,6 +63,8 @@ COLORS = {
     "band_down": "rgba(198, 40, 40, 0.55)", "train": "#a8dadc", "purged": "#f4a261", "test": "#1d3557",
     "move_ended": "rgba(46, 125, 50, 0.13)", "move_timeout": "rgba(138, 138, 138, 0.18)",
     "move_open": "rgba(244, 162, 97, 0.20)", "move_window": "rgba(46, 125, 50, 0.22)", "level": "#2e7d32",
+    "move_ended_sell": "rgba(198, 40, 40, 0.13)", "move_window_sell": "rgba(198, 40, 40, 0.22)",
+    "level_sell": "#c62828", "trough": "#1d3557",
 }
 _SEQ = ("#1d3557", "#e76f51", "#2a9d8f", "#f4a261", "#6d597a", "#8d99ae")
 
@@ -446,12 +448,21 @@ def _moves_in(moves: pl.DataFrame, start: datetime | None, end: datetime | None)
     return moves.sort("start_time")
 
 
+def _move_color(key: str, side: str) -> str:
+    """ COLORS[key] for buy moves, COLORS[key + "_sell"] (if there is one) for sell moves. """
+    return COLORS.get(f"{key}_sell", COLORS[key]) if side == "sell" else COLORS[key]
+
+
 def add_move_spans(fig: go.Figure, moves: pl.DataFrame, *, open_until: datetime | None = None,
-                   show_windows: bool = False, show_level: bool = True) -> go.Figure:
-    """ Shade each move from start_time to end_time (colour by status; moves without an end
-        run to `open_until`), its level from start_time to the crossing, a hoverable peak
-        marker and an end marker.
-        `show_windows` also shades the triggering window a little darker. """
+                   show_windows: bool = False, show_level: bool = True, show_trough: bool = False) -> go.Figure:
+    """ Shade each move from start_time to end_time (colour by status and side; moves
+        without an end run to `open_until`), its level from start_time to the crossing, a
+        hoverable peak marker and an end marker. Moves without a `side` column are buy moves:
+        buy moves are green with the peak above, sell moves red with the peak below.
+        `show_windows` also shades the triggering window a little darker; `show_trough`
+        marks where each move began (needs trough_time / trough_price). """
+    if "side" not in moves.columns:
+        moves = moves.with_columns(pl.lit("buy").alias("side"))
     shapes = []
     for r in moves.iter_rows(named=True):
         x1 = r["end_time"] or open_until
@@ -459,29 +470,38 @@ def add_move_spans(fig: go.Figure, moves: pl.DataFrame, *, open_until: datetime 
             continue
         common = {"type": "rect", "xref": "x", "yref": "paper", "y0": 0, "y1": 1, "layer": "below",
                   "line": {"width": 0}}
-        shapes.append({**common, "x0": r["start_time"], "x1": x1,
-                       "fillcolor": COLORS.get(f"move_{r['status']}", COLORS["move_ended"])})
+        status = f"move_{r['status']}" if f"move_{r['status']}" in COLORS else "move_ended"
+        shapes.append({**common, "x0": r["start_time"], "x1": x1, "fillcolor": _move_color(status, r["side"])})
         if show_windows:
             shapes.append({**common, "x0": r["window_start"], "x1": r["window_end"],
-                           "fillcolor": COLORS["move_window"]})
+                           "fillcolor": _move_color("move_window", r["side"])})
     fig.update_layout(shapes=[*fig.layout.shapes, *shapes])
 
     if show_level and moves.height:
-        xs, ys = [], []
-        for r in moves.iter_rows(named=True):
-            xs += [r["start_time"], r["cross_time"], None]
-            ys += [r["level"], r["level"], None]
-        fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", name="level",
-                                 line={"color": COLORS["level"], "width": 1.6, "dash": "dash"}, hoverinfo="skip"))
+        for side in ("buy", "sell"):
+            part = moves.filter(pl.col("side") == side)
+            if part.is_empty():
+                continue
+            xs, ys = [], []
+            for r in part.iter_rows(named=True):
+                xs += [r["start_time"], r["cross_time"], None]
+                ys += [r["level"], r["level"], None]
+            fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", name="level",
+                                     legendgroup="level", showlegend=side == moves["side"][0],
+                                     line={"color": _move_color("level", side), "width": 1.6, "dash": "dash"},
+                                     hoverinfo="skip"))
 
     if moves.height:
         hover = moves.with_columns(
             (pl.col("end_time") - pl.col("start_time")).dt.total_minutes().alias("minutes"),
         )
-        cols = ["start_time", "end_time", "minutes", "peak_pips", "tick_count", "status"]
+        cols = [c for c in ["side", "start_time", "end_time", "minutes", "peak_pips", "move_pips", "tick_count",
+                            "status"] if c in hover.columns]
+        sell = (hover["side"] == "sell").to_list()
         fig.add_trace(go.Scatter(
             x=hover["peak_time"].to_list(), y=hover["peak_price"].to_list(), mode="markers", name="peak",
-            marker={"symbol": "triangle-down", "size": 9, "color": COLORS["up"]},
+            marker={"symbol": ["triangle-up" if s else "triangle-down" for s in sell], "size": 9,
+                    "color": [COLORS["down"] if s else COLORS["up"] for s in sell]},
             customdata=_fmt(hover, cols),
             hovertemplate="peak: %{x|%Y-%m-%d %H:%M}<br>%{y:.5f}" + _hover(cols) + "<extra></extra>",
         ))
@@ -492,13 +512,19 @@ def add_move_spans(fig: go.Figure, moves: pl.DataFrame, *, open_until: datetime 
                 marker={"symbol": "x", "size": 7, "color": COLORS["down"]},
                 hovertemplate="end: %{x|%Y-%m-%d %H:%M:%S}<br>%{y:.5f}<extra></extra>",
             ))
+        if show_trough and "trough_time" in moves.columns:
+            fig.add_trace(go.Scatter(
+                x=moves["trough_time"].to_list(), y=moves["trough_price"].to_list(), mode="markers", name="trough",
+                marker={"symbol": "circle-open", "size": 8, "color": COLORS["trough"], "line": {"width": 2}},
+                hovertemplate="trough: %{x|%Y-%m-%d %H:%M:%S}<br>%{y:.5f}<extra></extra>",
+            ))
     return fig
 
 
 def moves_figure(moves: pl.DataFrame, bars: pl.DataFrame, *, start: datetime | None = None,
                  end: datetime | None = None, price: str = "mid_close", width: timedelta = MINUTE,
                  kind: Literal["line", "candles"] = "line", show_windows: bool = False,
-                 title: str | None = None) -> go.Figure:
+                 show_trough: bool = False, title: str | None = None) -> go.Figure:
     """ Price (`bars`, e.g. 1MIN, stamped with open time) over [start, end] with every move
         that overlaps it shaded. """
     bars = _window(bars.with_columns((pl.col("time") + width).alias("_t")), "_t", start, end).drop("_t")
@@ -507,7 +533,7 @@ def moves_figure(moves: pl.DataFrame, bars: pl.DataFrame, *, start: datetime | N
     moves = _moves_in(moves, start, end)
     fig = price_figure(bars, price=price, kind=kind, width=width, title=title)
     last = bars["time"].max() + width
-    add_move_spans(fig, moves, open_until=last, show_windows=show_windows)
+    add_move_spans(fig, moves, open_until=last, show_windows=show_windows, show_trough=show_trough)
     first = bars["time"].min()
     fig.update_xaxes(range=[start or first, end or last])      # keep spans that start earlier in frame
     return fig
@@ -526,5 +552,6 @@ def lake_moves_figure(lake: Lake, symbol: str, moves: pl.DataFrame, *, start: da
         .filter((pl.col("time") >= start - width) & (pl.col("time") <= end))
         .collect()
     )
-    kw.setdefault("title", f"{symbol} buy moves")
+    sides = set(moves["side"]) if "side" in moves.columns and moves.height else {"buy"}
+    kw.setdefault("title", f"{symbol} {sides.pop() + ' ' if len(sides) == 1 else ''}moves")
     return moves_figure(moves, bars, start=start, end=end, width=width, **kw)

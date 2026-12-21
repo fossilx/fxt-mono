@@ -40,6 +40,12 @@ One row per window; a window is (t_start, t_end]
 
 Cost: one pass over the ticks for counts and quotes (binary search), plus
 roughly N_ticks * duration / dt element visits for high/low (numpy reduceat).
+
+Volatility-scaled thresholds
+    `add_range_threshold` adds, per window, k times the median high - low (in
+    pips) of the windows that ended in the `lookback` before it started. Pass
+    the column to the move scan (`moves.scan_moves(n_pips="threshold_pips")`)
+    so "a big move" means the same thing in quiet and busy years.
 """
 
 #!================================================================================(80)
@@ -62,7 +68,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "FX_TZ", "WEEK_LENGTH", "Price",
-    "fx_week_opens", "grid_starts", "grid_windows", "lake_grid_windows", "scan_ticks",
+    "add_range_threshold", "fx_week_opens", "grid_starts", "grid_windows", "lake_grid_windows", "scan_ticks",
 ]
 
 FX_TZ = "America/New_York"
@@ -213,6 +219,53 @@ def grid_windows(
             "week_open", "t_start", "t_end", "open", "close", "high", "low", "tick_count",
             "ret", "hl_range", "spread_start", "spread_end", "age_start", "age_end",
         )
+    )
+
+
+#!================================================================================(80)
+#! volatility-scaled thresholds
+#!--------------------------------------------------------------------------------(80)
+def add_range_threshold(
+    windows: pl.DataFrame,
+    *,
+    pip: float,
+    k: float = 1.0,
+    lookback: timedelta = timedelta(days=20),
+    name: str = "threshold_pips",
+) -> pl.DataFrame:
+    """ `windows` (one symbol, from `grid_windows`) with `name`: k * the median
+        (high - low) / pip of the windows that ended in the `lookback` up to the
+        last window end at or before t_start. Only windows that ended by t_start
+        count, so it never looks ahead. Null for the first `lookback` of the data
+        (not enough history yet). """
+    if k <= 0:
+        raise ValueError(f"k must be positive, got {k}")
+    if lookback <= timedelta(0):
+        raise ValueError(f"lookback must be positive, got {lookback}")
+    size = f"{int(lookback.total_seconds() * 1_000_000)}us"
+    ranges = (
+        windows.select("t_end", ((pl.col("high") - pl.col("low")) / pip).alias("_rng"))
+        .drop_nulls()
+        .sort("t_end")
+        .with_columns(pl.col("_rng").rolling_median_by("t_end", window_size=size).alias("_med"))
+        .group_by("t_end", maintain_order=True).last()          # one value per end time
+        .select(pl.col("t_end").alias("_t_end"), "_med")
+    )
+    if ranges.is_empty():
+        return windows.with_columns(pl.lit(None, dtype=pl.Float64).alias(name))
+    warm = ranges["_t_end"].min() + lookback
+    return (
+        windows.with_row_index("_i")
+        .sort("t_start")
+        .join_asof(ranges, left_on="t_start", right_on="_t_end", strategy="backward")
+        .with_columns(
+            pl.when((pl.col("t_start") >= warm) & (pl.col("_t_end") > pl.col("t_start") - lookback))
+            .then(k * pl.col("_med"))
+            .otherwise(None)
+            .alias(name)
+        )
+        .sort("_i")
+        .drop("_i", "_t_end", "_med")
     )
 
 

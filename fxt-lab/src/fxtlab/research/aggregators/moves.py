@@ -6,13 +6,21 @@
 """
 `fxtlab.research.aggregators.moves`
 
-Buy-side move scan: walk grid windows (see `grid`) in time order; when a
-window's pip return (close - open) is above `n_pips`, follow the ticks from
-its start until the move is over, record it, and carry on scanning from the
-first window that starts at or after the move's end. Moves never overlap.
+Move scan, buy or sell side: walk grid windows (see `grid`) in time order; when
+a window's pip return (close - open) is beyond `n_pips` in the side's
+direction (above for buy, below for sell), follow the ticks from its start
+until the move is over, record it, and carry on scanning from the first window
+that starts at or after the move's end. Moves of one side never overlap; buy
+and sell moves are scanned separately, so a buy move and a sell move can.
+
+Everything below is written for the buy side. A sell move is the same scan on
+the price turned upside down: "above" becomes "below", the peak is the lowest
+price and the trough the highest.
 
 For one triggering window (start_time = its t_start, start_price = its open):
     level        start_price + n_pips * pip
+    trough_time  lowest price from start_time up to the crossing (start_price if
+                 nothing went lower): where the move really began
     cross_time   first tick after start_time with price >= level (the move is confirmed)
     end_time     first tick after cross_time more than r_pips below the running peak
                  (peak = highest price since cross_time); r_pips defaults to n_pips
@@ -20,22 +28,33 @@ The window's close is above the level, so a crossing always exists inside it.
 Ending on a pullback from the peak (zigzag / "directional change") lets a move
 ride out small dips while it keeps making new highs.
 
+Thresholds
+    `n_pips` and `r_pips` are numbers, or the name of a column of `windows`
+    holding one threshold per window (e.g. from `grid.add_range_threshold`,
+    which scales them to recent volatility). Windows with a null threshold are
+    skipped.
+
 One row per move
     window_start, window_end   datetime UTC   the triggering window
+    side                       str            "buy" | "sell"
     start_time, start_price    the window's t_start and open
+    n_pips                     f64            the threshold used for this move
     level                      f64
     r_pips                     f64            the pullback that ends a move
+    trough_time, trough_price  where the move began (see above)
     cross_time, cross_price    the confirming tick
     end_time?, end_price?      the tick that pulled back more than r_pips (null unless status = "ended")
-    peak_time, peak_price      highest price from cross_time up to (not including) end_time
-    peak_pips                  (peak_price - start_price) / pip
+    peak_time, peak_price      best price from cross_time up to (not including) end_time
+    peak_pips                  start_price -> peak_price, in pips, positive in the side's direction
+    move_pips                  trough_price -> peak_price, in pips, positive in the side's direction
     tick_count                 ticks from cross_time up to (not including) end_time
     status                     "ended" | "timeout" (max_duration passed) | "open" (ran out of ticks)
 
 Notes
-- Detection looks at the whole window (its close), so start_time isn't a time
-  you could have acted at: this is for statistics on moves, not entries.
-- A move keeps going across weekends and year ends while the price stays above
+- Detection looks at the whole window (its close), so neither start_time nor
+  trough_time is a time you could have acted at: this is for statistics on
+  moves and for labels (see `label_windows`), not entries.
+- A move keeps going across weekends and year ends while the price stays beyond
   the level; without `max_duration` a strong trend can make one move last months.
 - After a "timeout" the scan resumes at start_time + max_duration; after an
   "open" move it stops.
@@ -49,7 +68,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import polars as pl
@@ -61,7 +80,13 @@ from .grid import Price, _price_expr
 if TYPE_CHECKING:
     from fxtlake.paths import Lake
 
-__all__ = ["TickArrays", "buy_moves", "lake_buy_moves", "lake_ticks", "pip_size"]
+__all__ = [
+    "Side", "TickArrays", "buy_moves", "label_windows", "lake_buy_moves", "lake_moves", "lake_ticks",
+    "pip_size", "scan_moves", "sell_moves",
+]
+
+Side = Literal["buy", "sell"]
+_SIGN = {"buy": 1.0, "sell": -1.0}
 
 _UTC = pl.Datetime("us", "UTC")
 _FIRST_CHUNK = 4_096
@@ -114,87 +139,102 @@ def _arrays(ticks: pl.DataFrame | pl.LazyFrame, price: Price) -> tuple[np.ndarra
 #!================================================================================(80)
 #! one move
 #!--------------------------------------------------------------------------------(80)
-def _follow(ticks: TickArrays, start_us: int, level: float, pullback: float, limit_us: int | None) -> dict:
-    """ Scan forward from start_us: find the crossing of `level`, then the first tick more
-        than `pullback` (price units) below the running peak. """
+def _follow(ticks: TickArrays, start_us: int, start_price: float, level: float, pullback: float,
+            limit_us: int | None, sign: float = 1.0) -> dict:
+    """ Scan forward from start_us: track the trough until the crossing of `level`, then
+        find the first tick more than `pullback` (price units) behind the running peak.
+        Works on q = sign * price, so "higher" is always the side's direction. """
+    lvl = sign * level
+    trough_us, trough_q = start_us, sign * start_price
+    peak_us, peak_q = None, None
     out: dict = {"cross_us": None, "cross_price": None, "end_us": None, "end_price": None,
-                 "peak_us": None, "peak_price": None, "tick_count": 0, "status": "open"}
-    crossed = False
+                 "tick_count": 0, "status": "open"}
+
+    def done(status: str) -> dict:
+        out["status"] = status
+        out["trough_us"], out["trough_price"] = trough_us, sign * trough_q
+        out["peak_us"] = peak_us
+        out["peak_price"] = None if peak_q is None else sign * peak_q
+        return out
+
     for t, p in ticks.chunks(start_us):
         timed_out = False
         if limit_us is not None:                                # drop ticks past the time limit
             cut = int(np.searchsorted(t, limit_us, side="right"))
             if cut < len(t):
                 t, p, timed_out = t[:cut], p[:cut], True
+        q = p if sign > 0 else -p
         i = 0
-        if not crossed:
-            hit = np.flatnonzero(p >= level)
+        if peak_q is None:                                      # not crossed yet
+            hit = np.flatnonzero(q >= lvl)
+            upto = int(hit[0]) if len(hit) else len(q)
+            if upto:                                            # the trough, before the crossing
+                k = int(np.argmin(q[:upto]))
+                if q[k] < trough_q:
+                    trough_us, trough_q = int(t[k]), float(q[k])
             if not len(hit):
                 if timed_out:
-                    out["status"] = "timeout"
-                    return out
+                    return done("timeout")
                 continue
-            i, crossed = int(hit[0]), True
+            i = upto
             out["cross_us"], out["cross_price"] = int(t[i]), float(p[i])
-            out["peak_us"], out["peak_price"] = int(t[i]), float(p[i])
-        seg = p[i:]
-        run_peak = np.maximum.accumulate(np.maximum(seg, out["peak_price"]))   # carries the peak across chunks
+            peak_us, peak_q = int(t[i]), float(q[i])
+        seg = q[i:]
+        run_peak = np.maximum.accumulate(np.maximum(seg, peak_q))     # carries the peak across chunks
         below = np.flatnonzero(seg < run_peak - pullback)
-        stop = i + int(below[0]) if len(below) else len(p)
+        stop = i + int(below[0]) if len(below) else len(q)
         if stop > i:
-            k = i + int(np.argmax(p[i:stop]))
-            if p[k] > out["peak_price"]:
-                out["peak_us"], out["peak_price"] = int(t[k]), float(p[k])
+            k = i + int(np.argmax(q[i:stop]))
+            if q[k] > peak_q:
+                peak_us, peak_q = int(t[k]), float(q[k])
             out["tick_count"] += stop - i
         if len(below):
-            out["end_us"], out["end_price"], out["status"] = int(t[stop]), float(p[stop]), "ended"
-            return out
+            out["end_us"], out["end_price"] = int(t[stop]), float(p[stop])
+            return done("ended")
         if timed_out:
-            out["status"] = "timeout"
-            return out
-    return out
+            return done("timeout")
+    return done("open")
 
 
 #!================================================================================(80)
 #! the scan
 #!--------------------------------------------------------------------------------(80)
-def buy_moves(
-    windows: pl.DataFrame,
-    ticks: TickArrays | pl.DataFrame | pl.LazyFrame,
-    *,
-    n_pips: float,
-    pip: float,
-    r_pips: float | None = None,
-    price: Price = "mid",
-    max_duration: timedelta | None = None,
-) -> pl.DataFrame:
-    """ Buy-side moves (see the module docstring). `windows` needs t_start,
-        t_end, open, close (from `grid_windows`, same `price`). `r_pips`
-        (default: `n_pips`) is the pullback from the peak that ends a move. """
-    if n_pips <= 0:
-        raise ValueError(f"n_pips must be positive, got {n_pips}")
-    r_pips = n_pips if r_pips is None else r_pips
-    if r_pips <= 0:
-        raise ValueError(f"r_pips must be positive, got {r_pips}")
-    if not isinstance(ticks, TickArrays):
-        ticks = TickArrays.from_frame(ticks, price)
+def _thresholds(windows: pl.DataFrame, value: float | str, what: str) -> pl.Expr:
+    """ A threshold as an expression over `windows`: a positive number or a column name. """
+    if isinstance(value, str):
+        if value not in windows.columns:
+            raise ValueError(f"{what}: no column {value!r} in windows")
+        bad = windows.filter(pl.col(value) <= 0).height
+        if bad:
+            raise ValueError(f"{what}: column {value!r} has {bad} values <= 0")
+        return pl.col(value).cast(pl.Float64)
+    if value <= 0:
+        raise ValueError(f"{what} must be positive, got {value}")
+    return pl.lit(float(value), dtype=pl.Float64)
 
+
+def _scan_side(windows: pl.DataFrame, ticks: TickArrays, side: Side, n_expr: pl.Expr, r_expr: pl.Expr,
+               pip: float, max_duration: timedelta | None) -> list[dict]:
+    sign = _SIGN[side]
     cand = (
-        windows.filter(((pl.col("close") - pl.col("open")) / pip) > n_pips)
+        windows.select("t_start", "t_end", "open", "close", n_expr.alias("_n"), r_expr.alias("_r"))
+        .filter(pl.col("_n").is_not_null() & pl.col("_r").is_not_null()
+                & (sign * (pl.col("close") - pl.col("open")) / pip > pl.col("_n")))
         .sort("t_start")
-        .select("t_start", "t_end", "open")
     )
     starts = cand["t_start"].dt.epoch("us").to_numpy()
     ends = cand["t_end"].dt.epoch("us").to_numpy()
     opens = cand["open"].to_numpy()
+    ns, rs = cand["_n"].to_numpy(), cand["_r"].to_numpy()
     limit = None if max_duration is None else int(max_duration / timedelta(microseconds=1))
 
     rows, i = [], 0
     while i < len(starts):
-        s, level = int(starts[i]), float(opens[i]) + n_pips * pip
-        m = _follow(ticks, s, level, r_pips * pip, None if limit is None else s + limit)
-        rows.append({"window_start": s, "window_end": int(ends[i]), "start_time": s,
-                     "start_price": float(opens[i]), "level": level, "r_pips": float(r_pips), **m})
+        s, n, r = int(starts[i]), float(ns[i]), float(rs[i])
+        level = float(opens[i]) + sign * n * pip
+        m = _follow(ticks, s, float(opens[i]), level, r * pip, None if limit is None else s + limit, sign)
+        rows.append({"window_start": s, "window_end": int(ends[i]), "side": side, "start_time": s,
+                     "start_price": float(opens[i]), "n_pips": n, "level": level, "r_pips": r, **m})
         if m["status"] == "ended":
             resume = m["end_us"]
         elif m["status"] == "timeout":
@@ -202,35 +242,112 @@ def buy_moves(
         else:
             break
         i = int(np.searchsorted(starts, resume, side="left"))
+    return rows
 
-    return _frame(rows, pip)
+
+def scan_moves(
+    windows: pl.DataFrame,
+    ticks: TickArrays | pl.DataFrame | pl.LazyFrame,
+    *,
+    side: Side | Literal["both"],
+    n_pips: float | str,
+    pip: float,
+    r_pips: float | str | None = None,
+    price: Price = "mid",
+    max_duration: timedelta | None = None,
+) -> pl.DataFrame:
+    """ Moves on one side, or both (see the module docstring). `windows` needs
+        t_start, t_end, open, close (from `grid_windows`, same `price`).
+        `n_pips` / `r_pips` are numbers or column names of `windows`; `r_pips`
+        (default: `n_pips`) is the pullback from the peak that ends a move.
+        With side="both" the two scans are stacked, sorted by start_time. """
+    sides: tuple[Side, ...] = ("buy", "sell") if side == "both" else (side,)
+    if any(s not in _SIGN for s in sides):
+        raise ValueError(f"side must be 'buy', 'sell' or 'both', got {side!r}")
+    n_expr = _thresholds(windows, n_pips, "n_pips")
+    r_expr = n_expr if r_pips is None else _thresholds(windows, r_pips, "r_pips")
+    if not isinstance(ticks, TickArrays):
+        ticks = TickArrays.from_frame(ticks, price)
+
+    rows = [r for s in sides for r in _scan_side(windows, ticks, s, n_expr, r_expr, pip, max_duration)]
+    out = _frame(rows, pip)
+    return out.sort("start_time", "side") if len(sides) > 1 else out
+
+
+def buy_moves(windows: pl.DataFrame, ticks: TickArrays | pl.DataFrame | pl.LazyFrame, **kw) -> pl.DataFrame:
+    """ `scan_moves(..., side="buy")`. """
+    return scan_moves(windows, ticks, side="buy", **kw)
+
+
+def sell_moves(windows: pl.DataFrame, ticks: TickArrays | pl.DataFrame | pl.LazyFrame, **kw) -> pl.DataFrame:
+    """ `scan_moves(..., side="sell")`. """
+    return scan_moves(windows, ticks, side="sell", **kw)
 
 
 def _frame(rows: list[dict], pip: float) -> pl.DataFrame:
-    us = pl.Int64
-    schema = {"window_start": us, "window_end": us, "start_time": us, "start_price": pl.Float64,
-              "level": pl.Float64, "r_pips": pl.Float64, "cross_us": us, "cross_price": pl.Float64, "end_us": us,
-              "end_price": pl.Float64, "peak_us": us, "peak_price": pl.Float64,
+    us, f = pl.Int64, pl.Float64
+    schema = {"window_start": us, "window_end": us, "side": pl.String, "start_time": us, "start_price": f,
+              "n_pips": f, "level": f, "r_pips": f, "trough_us": us, "trough_price": f,
+              "cross_us": us, "cross_price": f, "end_us": us, "end_price": f, "peak_us": us, "peak_price": f,
               "tick_count": pl.UInt32, "status": pl.String}
     df = pl.DataFrame(rows, schema=schema)
     to_dt = lambda c: pl.from_epoch(pl.col(c), time_unit="us").dt.replace_time_zone("UTC")
+    sign = pl.when(pl.col("side") == "sell").then(-1.0).otherwise(1.0)
     return df.select(
         to_dt("window_start").alias("window_start"),
         to_dt("window_end").alias("window_end"),
+        "side",
         to_dt("start_time").alias("start_time"),
         "start_price",
+        "n_pips",
         "level",
         "r_pips",
+        to_dt("trough_us").alias("trough_time"),
+        "trough_price",
         to_dt("cross_us").alias("cross_time"),
         "cross_price",
         to_dt("end_us").alias("end_time"),
         "end_price",
         to_dt("peak_us").alias("peak_time"),
         "peak_price",
-        ((pl.col("peak_price") - pl.col("start_price")) / pip).alias("peak_pips"),
+        (sign * (pl.col("peak_price") - pl.col("start_price")) / pip).alias("peak_pips"),
+        (sign * (pl.col("peak_price") - pl.col("trough_price")) / pip).alias("move_pips"),
         "tick_count",
         "status",
     )
+
+
+#!================================================================================(80)
+#! labels: is a move coming?
+#!--------------------------------------------------------------------------------(80)
+def label_windows(
+    windows: pl.DataFrame,
+    moves: pl.DataFrame,
+    *,
+    horizon: timedelta,
+    at: str = "trough_time",
+) -> pl.DataFrame:
+    """ `windows` with, per side found in `moves`:
+            next_<side>      time of the next move (its `at` column) at or after t_start
+            <side>_ahead     bool: that move begins within `horizon` of t_start
+        plus `move_ahead` (any side). Moves without a `side` column count as buy
+        moves. The label looks forward from t_start only: build features from
+        data at or before t_start. """
+    if horizon <= timedelta(0):
+        raise ValueError(f"horizon must be positive, got {horizon}")
+    if "side" not in moves.columns:
+        moves = moves.with_columns(pl.lit("buy").alias("side"))
+    sides = ("buy", "sell") if (moves["side"] == "sell").any() or moves.is_empty() else ("buy",)
+
+    out = windows.sort("t_start")
+    for side in sides:
+        nxt = f"next_{side}"
+        ev = moves.filter(pl.col("side") == side).select(pl.col(at).alias(nxt)).drop_nulls().sort(nxt)
+        out = (
+            out.join_asof(ev, left_on="t_start", right_on=nxt, strategy="forward", coalesce=False)
+            .with_columns(((pl.col(nxt) - pl.col("t_start")) <= horizon).fill_null(False).alias(f"{side}_ahead"))
+        )
+    return out.with_columns(pl.any_horizontal([f"{s}_ahead" for s in sides]).alias("move_ahead"))
 
 
 #!================================================================================(80)
@@ -261,22 +378,27 @@ def lake_ticks(
     return TickArrays(blocks)
 
 
-def lake_buy_moves(
+def lake_moves(
     lake: Lake,
     symbol: str,
     windows: pl.DataFrame,
     *,
-    n_pips: float,
-    r_pips: float | None = None,
+    side: Side | Literal["both"] = "both",
+    n_pips: float | str,
+    r_pips: float | str | None = None,
     price: Price = "mid",
     max_duration: timedelta | None = None,
     source: str = "dukascopy",
     market: str = "forex",
 ) -> pl.DataFrame:
-    """ `buy_moves` for one symbol, reading lake/raw ticks as the scan needs them.
+    """ `scan_moves` for one symbol, reading lake/raw ticks as the scan needs them.
         Adds `symbol`. """
     ticks = lake_ticks(lake, symbol, price=price, source=source, market=market)
-    moves = buy_moves(windows, ticks, n_pips=n_pips, pip=pip_size(symbol), r_pips=r_pips, price=price,
-                      max_duration=max_duration)
+    moves = scan_moves(windows, ticks, side=side, n_pips=n_pips, pip=pip_size(symbol), r_pips=r_pips,
+                       price=price, max_duration=max_duration)
     return moves.with_columns(pl.lit(symbol, dtype=pl.String).alias("symbol"))
 
+
+def lake_buy_moves(lake: Lake, symbol: str, windows: pl.DataFrame, **kw) -> pl.DataFrame:
+    """ `lake_moves(..., side="buy")`. """
+    return lake_moves(lake, symbol, windows, side="buy", **kw)

@@ -109,7 +109,7 @@ rprint(Panel(
     f"\n  - [bold]version[/]: [gray50]{sys.version[:60]}..[/]"
     f"\n  - [bold]executable[/]: {Path(sys.executable).relative_to(project_root)}"
     "\n- [orange1]my packages[/]:"
-    f"\n  - [bold turquoise2]fxt[/]: {Path(inspect.getfile(fxt)).relative_to(project_root)}"
+    f"\n  - [bold turquoise2]fxtlab[/]: {Path(inspect.getfile(fxtlab)).relative_to(project_root)}"
     f"\n  - [bold bright_cyan]fxtlab.apps[/]: {Path(inspect.getfile(fxtlab.apps)).relative_to(project_root)}",
     title="[bold]env info[/]",
     #title_align="left"
@@ -247,12 +247,10 @@ peak_pips_hist(moves)
 
 
 # %%
-def peaks_per_year(moves_df):
-    """
-    """
-    levels = (50,100,200)
+def peaks_per_year(moves_df, levels=(50,100,200)):
+    """ moves per year with peak_pips above each of `levels` """
     per_year = (
-        moves.with_columns(pl.col("start_time").dt.year().alias("year"))
+        moves_df.with_columns(pl.col("start_time").dt.year().alias("year"))
         .group_by("year")
         .agg(*[(pl.col("peak_pips") > k).sum().alias(f">{k}") for k in levels])
         .sort("year")
@@ -277,7 +275,7 @@ def peaks_per_year(moves_df):
 peaks_per_year(moves)
 
 # %%
-peaks_per_year(moves, min_move=100)
+peaks_per_year(moves, levels=(100,))
 
 # %%
 

@@ -14,6 +14,9 @@ is a hashed config plus a pure function `(hours, cfg, symbol) -> proposals`:
     classic.py        MACrossConfig (EMA crossover, trend-following), RSIRevertConfig (RSI leaves
                       an extreme zone, mean reversion)
     random_entry.py   RandomEntryConfig, random_proposals: same rate, random side, no information
+    session_box.py    SessionBoxConfig, session_box_proposals(md, cfg): break of a local-time box
+                      (Asian range / London open). Reads 1MIN bars, so it takes a MarketData and
+                      isn't in SOURCES / build_proposals
 
     build_proposals(hours, cfg, symbol)   -> proposals from any registered source config
     BarSource                             -> pydantic type: any bar source, chosen by its `kind`
@@ -35,10 +38,12 @@ from .base import SourceConfig
 from .classic import MACrossConfig, RSIRevertConfig, ma_cross_proposals, rsi_revert_proposals
 from .donchian import DonchianConfig, donchian_proposals
 from .random_entry import RandomEntryConfig, random_proposals
+from .session_box import SessionBoxConfig, session_box_proposals, session_boxes
 
 __all__ = [
     "SourceConfig", "BarSourceConfig", "DonchianConfig", "donchian_proposals", "MACrossConfig",
     "ma_cross_proposals", "RSIRevertConfig", "rsi_revert_proposals", "RandomEntryConfig", "random_proposals",
+    "SessionBoxConfig", "session_box_proposals", "session_boxes",
     "SOURCES", "BAR_SOURCES", "BarSource", "build_proposals",
 ]
 

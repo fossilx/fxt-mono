@@ -15,13 +15,15 @@ sides is the proposals table (contract.py).
     ├── contract.py         PROPOSAL_SCHEMA, check_proposals, proposal_id
     ├── market.py           MarketData: bid/ask 1MIN bars + hourly ATR + the weekend window
     ├── broker.py           BrokerConfig, Action, TradeState, simulate_episode, run_policy
-    ├── policies.py         rule policies (the baselines an agent has to beat)
+    ├── policies.py         rule policies (the baselines an agent has to beat), SessionExit for session rules
+    ├── clock.py            local clock times ("02:00 New York") for session rules
     ├── metrics.py          summary tables per policy / year, week-clustered t
     ├── features.py         entry + context features (point-in-time, side-aligned) for filters / bandits / agents
     ├── indicators.py       4h / daily bars from hourly, trend state, swing pivots, support / resistance zones
     ├── testing.py          synthetic bid/ask minute bars for tests and demos
     ╰── sources/
         ├── donchian.py     Donchian channel breakout (Turtle-style), ATR stop, no take-profit
+        ├── session_box.py  session box breakout (Asian range / London open), from 1MIN bars
         ╰── random_entry.py random proposals at a matched rate: the control
 
 Quick use:

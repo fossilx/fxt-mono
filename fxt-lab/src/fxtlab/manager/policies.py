@@ -16,6 +16,7 @@ All accept every proposal; deciding *whether* to trade is the agent's job.
     breakeven_trail        stop to breakeven at +be_at_r R (MFE), then trail
     partial_trail          close half at +partial_at_r R (MFE), stop to breakeven, trail the rest
     time_decay             trail that tightens as the trade ages (wide -> mid -> tight)
+    session(02:00-12:00)   take-profit (or the proposal's), optional trail, flat outside a local clock window
 
 Triggers like "+1R" are checked at decision times against the MFE so far, so a rule
 reacts at the next decision after the level was reached (the same granularity an
@@ -29,16 +30,17 @@ agent has). Each policy is a hashed config; `.name` is its short label.
 #!--------------------------------------------------------------------------------(80)
 from __future__ import annotations
 
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from fxtlake.core.hashing import content_hash
 
 from .broker import TRAIL_NAMES, Action, EntryDecision, ProposalView, TradeState
+from .clock import check_clock, clock_minutes, in_window, local_minute
 
 __all__ = [
-    "RulePolicy", "Fixed", "TrailOnly", "BreakevenTrail", "PartialTrail", "TimeDecay", "POLICIES",
+    "RulePolicy", "Fixed", "TrailOnly", "BreakevenTrail", "PartialTrail", "TimeDecay", "SessionExit", "POLICIES",
     "default_policies",
 ]
 
@@ -166,8 +168,44 @@ class TimeDecay(RulePolicy):
         return _trail_to(state, trail)
 
 
+class SessionExit(RulePolicy):
+    """ For session strategies (sources.session_box): hold while the local clock is inside
+        [start, end) in `tz`, close at the first decision outside it. `start` should be at or
+        before the earliest entry (the box end), `end` is the flat-by time.
+        tp_r=None uses the proposal's take-profit (none if it has none); `trail` optionally
+        trails from the first decision. Use a short `decision_minutes` (e.g. 15) so the close
+        lands near `end`. """
+    kind: ClassVar[str] = "session"
+    tz: str = "America/New_York"
+    start: Annotated[str, AfterValidator(check_clock)] = "02:00"
+    end: Annotated[str, AfterValidator(check_clock)] = "12:00"
+    tp_r: float | None = Field(None, gt=0)
+    trail: TrailName | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> SessionExit:
+        if clock_minutes(self.start) == clock_minutes(self.end):
+            raise ValueError("start and end must differ")
+        return self
+
+    @property
+    def name(self) -> str:
+        tp = "prop" if self.tp_r is None else f"{self.tp_r:g}R"
+        tr = "" if self.trail is None else f",{self.trail}"
+        return f"session[{self.end},{tp}{tr}]"
+
+    def entry(self, view: ProposalView) -> EntryDecision:
+        return EntryDecision(1.0, "proposal" if self.tp_r is None else self.tp_r)
+
+    def step(self, state: TradeState) -> Action:
+        now = local_minute(state.time_us, self.tz)
+        if not in_window(now, clock_minutes(self.start), clock_minutes(self.end)):
+            return Action.CLOSE
+        return Action.HOLD if self.trail is None else _trail_to(state, self.trail)
+
+
 POLICIES: dict[str, type[RulePolicy]] = {
-    c.kind: c for c in (Fixed, TrailOnly, BreakevenTrail, PartialTrail, TimeDecay)
+    c.kind: c for c in (Fixed, TrailOnly, BreakevenTrail, PartialTrail, TimeDecay, SessionExit)
 }
 
 
