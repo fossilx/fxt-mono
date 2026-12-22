@@ -75,7 +75,7 @@ from fxtlab.manager.sources import SessionBoxConfig, session_box_proposals, sess
 # %%
 LAKE = get_lake()
 symbol = "GBPUSD"
-years = list(range(2013, 2025))
+years = list(range(2013, 2024))
 IN_SAMPLE = (2013, 2020)
 OUT_SAMPLE = (2021, 2024)
 
