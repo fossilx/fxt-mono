@@ -23,6 +23,8 @@ tests/driver.py   runs the demo and evaluates JavaScript in its page
 - Indicator updates send only changed bars and are merged in the page, so `compute()` must not
   change earlier values.
 - `marks.js` registers its window mouse handlers before Vela's; keep `createMarks` ahead of `open()`.
+- Keep the filter for repeated mouse moves in `app.js` ahead of every other mouse handler. Without it a
+  resting mouse makes the page redraw forever (`tests/test_mouse.py`).
 - Vela's docs ship in `web/node_modules/@luxalgo/vela/docs` after `npm install`.
 - Timeframe keys are Vela's: minutes as "1".."240", then "1D", "1W".
 - 4-space indentation everywhere (Python, QML, JS).

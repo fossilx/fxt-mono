@@ -8,6 +8,21 @@
     const hello = await host.request("hello");
     host.digits = symbol => hello.symbols.find(s => s.ticker === symbol)?.digits ?? 5;
     window.registerPythonIndicators(host, hello.indicators);
+
+    // Qt repeats a resting mouse's position after every frame. The charts redraw on each move, which
+    // makes the next frame, so they would never stop redrawing. Drop moves that go nowhere. First of all
+    // the mouse handlers, so nothing else sees them.
+    for (const type of ["pointermove", "mousemove"]) {
+        let last = "", target = null;
+        window.addEventListener(type, e => {
+            const now = [e.clientX, e.clientY, e.buttons, e.ctrlKey, e.shiftKey, e.altKey, e.metaKey].join();
+            const on = e.composedPath()[0];
+            if (now === last && on === target) e.stopImmediatePropagation();
+            last = now;
+            target = on;
+        }, true);
+    }
+
     const marks = window.createMarks(host);                      // before the charts: its mouse handlers come first
     hello.marks.forEach(marks.set);
 
