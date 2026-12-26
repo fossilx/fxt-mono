@@ -16,6 +16,7 @@ The repo contains the following:
 | `libs/fxt-lake/`   | data lake: ingest, derive, read        | `fxtlake`      |
 | `libs/fxt-lab/`    | experiments for ML and manual trading  | `fxtlab`       |
 | `libs/fxt-shell/`  | app shell using qml for gui apps       | `fxtshell`     |
+| `libs/fxt-charts/` | chart workspace as a qml component     | `fxtcharts`    |
 
 **apps**
 
@@ -23,7 +24,6 @@ These may change at any time, but it currently has (or will have)...
 
 | folder             | what                                                    |
 |--------------------|---------------------------------------------------------|
-| `apps/fxt-charts/` | test app to verify charting works for future app        |
 | `apps/fxt-journal/`| gui app for training/strat dev (WIP)                    |
 | `apps/fxt-replay/` | financial replay app (WIP)                              |
 
@@ -49,11 +49,15 @@ but may be `pyproject.toml`.
 Nothing in the repo may depend on a project in `apps/`. If something there 
 needs to be shared, move that part into a library in `libs/`.
 
+
 **libraries**
 - `fxt-lake`: should **never** depend on anything else in the repo.
 - `fxt-lab`: depends on `fxt-lake`
 - `fxt-shell`: no `fxt-` deps as of yet
+- `fxt-charts`: depends on `fxt-shell`. It must not know about trades, sessions
+  or data sources: apps bring those.
 
+  
 **apps**
 - `fxt-journal`: currently an independent project
   - gui will probably eventually be updated to depend on `fxt-shell`
@@ -61,8 +65,7 @@ needs to be shared, move that part into a library in `libs/`.
   - for now, unless explicitly asked, don't modify `fxt-journal`. if a change
     elsewhere would impact `fxt-journal`, say so instead.
 
-- `fxt-charts`: depends on `fxt-shell`
-- `fxt-replay`: will depend on `fxt-shell`, and probably `fxt-lake`
+- `fxt-replay`: will depend on `fxt-shell`, `fxt-charts`, and probably `fxt-lake`
 
 
 
