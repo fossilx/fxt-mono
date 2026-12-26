@@ -21,7 +21,7 @@ from ..settings import SettingsStore, ShellSettings, WindowGeometry
 from ..settings.builtin import BUILTIN_IDS
 from ..settings.schema import SettingsSection
 from ..themes import ThemeRegistry
-from .bridges import AppBridge, PlatformBridge, PrefsBridge, ThemeBridge
+from .bridges import WEB_FLAGS, WEB_NO_GPU, AppBridge, PlatformBridge, PrefsBridge, ThemeBridge
 
 QML_DIR = Path(__file__).parent / "qml"
 RESERVED = frozenset({"theme", "app", "platform", "prefs", "alphaBuffer", "startupNativeTitleBar",
@@ -73,10 +73,18 @@ class ShellApp:
         # Menus are drawn by the app so they follow its theme (and fit in the title bar).
         QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeMenuBar)
         QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeMenuWindows)
+        self.store = SettingsStore(info.config_dir / "settings.json")
+        self.settings = self.store.load() or ShellSettings(
+            window=WindowGeometry(width=info.width, height=info.height))
+
         running = QGuiApplication.instance()                   # a second ShellApp in one process (tests)
         if web_engine and running is None:
             from PySide6.QtWebEngineQuick import QtWebEngineQuick
             QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+            # Chromium reads its flags once, when the first web view starts.
+            flags = os.environ.get(WEB_FLAGS, "").split()
+            if not self.settings.web_gpu and WEB_NO_GPU not in flags:
+                os.environ[WEB_FLAGS] = " ".join([*flags, WEB_NO_GPU])
             QtWebEngineQuick.initialize()
         self.qt = running or QGuiApplication(list(sys.argv if argv is None else argv))
         self.qt.setApplicationName(info.id)
@@ -88,9 +96,6 @@ class ShellApp:
             QFontDatabase.addApplicationFont(str(ttf))
         families = sorted(set(QFontDatabase.families()))
 
-        self.store = SettingsStore(info.config_dir / "settings.json")
-        self.settings = self.store.load() or ShellSettings(
-            window=WindowGeometry(width=info.width, height=info.height))
         theme_dir = info.config_dir / "themes"
         registry = ThemeRegistry(theme_dir)
         self.warnings = [w for w in (self.store.warning,) if w] + registry.warnings
@@ -98,7 +103,8 @@ class ShellApp:
         self.theme = ThemeBridge(registry, self.settings, set(families))
         self.platform = PlatformBridge(self.settings)
         self.app = AppBridge(info, self.store, self.settings, theme_dir)
-        self.prefs = PrefsBridge(self.settings, self.app, self.theme, self.platform, families, list(sections))
+        self.prefs = PrefsBridge(self.settings, self.app, self.theme, self.platform, families, list(sections),
+                                 web_engine)
 
     @staticmethod
     def fonts_dir() -> Path:

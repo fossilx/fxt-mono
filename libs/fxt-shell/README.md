@@ -63,6 +63,12 @@ from fxtcharts.qt import QML_DIR
 shell = ShellApp(info, content=..., qml_paths=[QML_DIR], web_engine=True)    # QML: import FxtCharts
 ```
 
+## Web views
+
+With `web_engine=True`, web content is put together without the graphics card (Chromium's
+`--disable-gpu-compositing`). With it, older frames flashed up on at least one Linux machine. Users can
+turn it on under Settings > Window. Other Chromium flags still work through `QTWEBENGINE_CHROMIUM_FLAGS`.
+
 ## Application menu
 
 Optional: an app gets one by adding `appMenu` to its root item. It sits in the title bar, or in a row

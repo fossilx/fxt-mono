@@ -30,6 +30,7 @@ class ShellSettings(BaseModel):
     fonts: FontSettings = Field(default_factory=FontSettings)
     native_title_bar: bool = False
     window_effects: bool = True          # rounded corners + shadow on the frameless window
+    web_gpu: bool = False                # let web views hand their frames over on the graphics card
     window_buttons: Literal["auto", "windows", "chevrons", "mac"] = "auto"
     window: WindowGeometry = Field(default_factory=WindowGeometry)
     # The app's own settings by section id. Sparse: only keys the user changed.

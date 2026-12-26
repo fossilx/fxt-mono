@@ -12,7 +12,7 @@ Modal {
         wrapMode: Text.Wrap
         level: "muted"
         text: app.restartNeeded
-              ? "Window style changes take effect when the app restarts. Your settings are saved."
+              ? "These changes take effect when the app restarts. Your settings are saved."
               : "The window is already using these settings, so no restart is needed."
     }
 

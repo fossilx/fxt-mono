@@ -36,6 +36,9 @@ BUILTIN_SECTIONS: list[SectionInfo] = [
           disabled_if="native_title_bar",
           description="Rounded corners and shadow. Turn off if the window edge flickers or looks wrong "
                       "with your compositor."),
+        F(key="web_gpu", title="Graphics card for web content", kind="bool", default=False, restart=True,
+          description="Draw web content, such as charts, with the graphics card. It can be faster, but older "
+                      "frames flash up with some drivers. Turn off if anything flickers."),
     ]),
 ]
 BUILTIN_IDS = frozenset(s.id for s in BUILTIN_SECTIONS)

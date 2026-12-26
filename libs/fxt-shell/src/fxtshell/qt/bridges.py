@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,8 @@ from ..themes import ResolvedTheme, ThemeRegistry, css_color
 
 BUNDLED_UI_FONT = "Inter"
 BUNDLED_MONO_FONT = "Fira Code"
+WEB_FLAGS = "QTWEBENGINE_CHROMIUM_FLAGS"
+WEB_NO_GPU = "--disable-gpu-compositing"
 
 
 class ThemeBridge(QObject):
@@ -170,8 +173,9 @@ class AppBridge(QObject):
         self._save_timer = QTimer(self, singleShot=True, interval=400)
         self._save_timer.timeout.connect(self.save)
 
-    def _chrome(self) -> tuple[bool, bool]:
-        return self._settings.native_title_bar, self._settings.window_effects
+    def _chrome(self) -> tuple[bool, ...]:
+        """The settings that are fixed while the app runs."""
+        return self._settings.native_title_bar, self._settings.window_effects, self._settings.web_gpu
 
     def save(self) -> None:
         self._save_timer.stop()
@@ -214,6 +218,9 @@ class AppBridge(QObject):
     def restart(self) -> None:
         """Save, start a fresh copy of the app with the same command line, then quit."""
         self.save()
+        if self._settings.web_gpu:               # the new copy inherits our environment, flag included
+            flags = os.environ.get(WEB_FLAGS, "").split()
+            os.environ[WEB_FLAGS] = " ".join(f for f in flags if f != WEB_NO_GPU)
         args = list(getattr(sys, "orig_argv", [sys.executable, *sys.argv]))
         if QProcess.startDetached(args[0], args[1:]):
             QCoreApplication.quit()
@@ -234,7 +241,7 @@ class PrefsBridge(QObject):
     sectionChanged = Signal(str)                 # id of an app section whose values changed
 
     def __init__(self, settings: ShellSettings, app: AppBridge, theme: ThemeBridge, platform: PlatformBridge,
-                 families: list[str], sections: list[SettingsSection]):
+                 families: list[str], sections: list[SettingsSection], web_engine: bool = False):
         super().__init__()
         self._settings = settings
         self._app = app
@@ -242,6 +249,7 @@ class PrefsBridge(QObject):
         self._platform = platform
         self._families = families
         self._sections = {s.id: s for s in sections}
+        self._hidden = set() if web_engine else {"web_gpu"}
         theme.changed.connect(self.changed)
         theme.changed.connect(app.save_soon)
 
@@ -260,6 +268,7 @@ class PrefsBridge(QObject):
     def sections(self) -> list:
         out: list[dict] = []
         for section in BUILTIN_SECTIONS:
+            section = section.model_copy(update={"fields": [f for f in section.fields if f.key not in self._hidden]})
             d = section.model_dump(mode="json")
             d["values"] = {f.key: get_path(self._settings, f.key) for f in section.fields}
             d["modified"] = [f.key for f in section.fields if d["values"][f.key] != f.default]
