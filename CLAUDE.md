@@ -41,13 +41,13 @@ These may change at any time, but it currently has (or will have)...
 
 
 ## Dependency rules
-The top-level directories starting with `fxt-` are libs that are meant to be
-used by other libs and/or the projects in the `apps` dir. Any cross-repo deps
-are specified as editable dependencies within that project's `toml` file, 
-usually `pixi.toml`, but may be `pyproject.toml`.
+The projects in `libs/` are libraries that are meant to be used by other libs 
+and/or the projects in the `apps` dir. Any cross-repo deps are specified as 
+editable dependencies within that project's `toml` file, usually `pixi.toml`, 
+but may be `pyproject.toml`.
 
 Nothing in the repo may depend on a project in `apps/`. If something there 
-needs to be shared, move that part into a library at the root.
+needs to be shared, move that part into a library in `libs/`.
 
 **libraries**
 - `fxt-lake`: should **never** depend on anything else in the repo.
@@ -71,11 +71,13 @@ needs to be shared, move that part into a library at the root.
 Each project should have a similar structure and set of pixi tasks depending
 on what it is. You should `cd` into the relevant project dir to run them, or...
 if you'd rather start in the repo root, you can provide the pixi manifest in
-the command. The following two both work:
+the command. 
+
+The following both work:
 ```sh
-cd fxt-lake && pixi run test
+cd libs/fxt-lake && pixi run test
 #or
-pixi run --manifest-path fxt-lake/pixi.toml test
+pixi run --manifest-path libs/fxt-lake/pixi.toml test
 ```
 
 
@@ -126,6 +128,6 @@ For example, the `fxt-lake` project should include term utils for:
 
 - Lives in the monorepo root within `data/` (gitignored), This should be a symlink
   to the actual data location (with the `lake` and `ingest` dirs).
-- within each project, it is found through the `FXTLAKE_DATA` env var,
-  which every project sets in its `pixi.toml` `[activation.env]`. 
+- within every project that uses the lake, its location is set through the 
+  `FXTLAKE_DATA` env var, set in its `pixi.toml` `[activation.env]`. 
   Never hard-code the path.
