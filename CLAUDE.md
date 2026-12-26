@@ -1,27 +1,31 @@
 # `fxt` monorepo
 
-The repo contains projects that are split between two types:
-1. libraries at the root
-2. code-bases that aren't deps, such as for apps, within `apps`
+The repo contains the following:
+1. `libs`: libraries, probably written in python
+2. `apps`: code-bases that aren't deps, such as for apps
+3. `data`: symlink to the datalake directory (not visible in repo)
 
-Each project is its own pixi project, with its own environment.
-Each command should be executed from within each project's folder.
+- Each project is its own pixi project, with its own environment.
+- Each command should be executed from within each project's folder.
+
 
 **libraries**
 
-| folder        | what                                   | package            |
-|---------------|----------------------------------------|--------------------|
-| `fxt-lake/`   | data lake: ingest, derive, read        | `fxtlake`          |
-| `fxt-lab/`    | experiments for ML and manual trading  | `fxtlab`           |
-| `fxt-shell/`  | app shell using qml for gui apps       | `fxtshell`         |
+| folder             | what                                   | package        |
+|--------------------|----------------------------------------|----------------|
+| `libs/fxt-lake/`   | data lake: ingest, derive, read        | `fxtlake`      |
+| `libs/fxt-lab/`    | experiments for ML and manual trading  | `fxtlab`       |
+| `libs/fxt-shell/`  | app shell using qml for gui apps       | `fxtshell`     |
 
 **apps**
+
 These may change at any time, but it currently has (or will have)...
-| folder             | what                                                   |
-|--------------------|--------------------------------------------------------|
-| `apps/fxt-charts/` | test app to verify charting works for future app       |
-| `apps/fxt-journal/`| gui app for training/strat dev (WIP)                   |
-| `apps/fxt-replay/` | financial replay app (WIP)                             |
+
+| folder             | what                                                    |
+|--------------------|---------------------------------------------------------|
+| `apps/fxt-charts/` | test app to verify charting works for future app        |
+| `apps/fxt-journal/`| gui app for training/strat dev (WIP)                    |
+| `apps/fxt-replay/` | financial replay app (WIP)                              |
 
 
 ## Content
@@ -120,6 +124,8 @@ For example, the `fxt-lake` project should include term utils for:
 
 ## The lake's data
 
-Lives in `fxt-lake/data/` (gitignored), found through the `FXTLAKE_DATA` env var,
-which every project sets in its `pixi.toml` `[activation.env]`. Never hard-code
-the path.
+- Lives in the monorepo root within `data/` (gitignored), This should be a symlink
+  to the actual data location (with the `lake` and `ingest` dirs).
+- within each project, it is found through the `FXTLAKE_DATA` env var,
+  which every project sets in its `pixi.toml` `[activation.env]`. 
+  Never hard-code the path.
