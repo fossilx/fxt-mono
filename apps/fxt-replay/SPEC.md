@@ -1,4 +1,4 @@
-# fxt-replay: spec (draft 1)
+# fxt-replay: spec (draft 2)
 
 An app to replay market history, place simulated trades, and review how they were managed.
 Built on `fxt-shell` (window), `fxt-charts` (charts) and, for its data source, `fxt-lake`.
@@ -58,13 +58,30 @@ notes. Trades also have tags.
 3. A stop fills at its price, or worse if the market gapped past it.
 4. If one bar could trigger both the stop and the target, ticks decide. Without ticks the stop is
    assumed to come first and the trade is flagged "ambiguous".
-5. A trailing stop is checked against a bar before that bar may move it.
+5. A trailing stop is checked against a bar before that bar may move it. If the bar then closes past the
+   moved stop, the trade closes at the bar's close. Both are flagged where ticks could say otherwise.
+6. An order and its own stop or target can be hit in the same bar. What must have come after the entry
+   counts. A target that may have been reached before the entry doesn't; the trade stays open, flagged.
+7. An order that fills already past its own stop closes at once at the market's price.
 
-**Opposite trades** on the same symbol are blocked, as US forex brokers generally do.
+**Opposite trades** on the same symbol are blocked, as US forex brokers generally do. Pending orders in
+both directions are allowed (a breakout pair), but one that is reached while an opposite trade is open is
+cancelled.
 
-**Account.** Starting balance, currency, and commission per lot. Profit in another currency is
+**Account.** One per session: starting balance (default 10,000 USD), currency, leverage (default 50:1; a
+symbol can have its own) and commission per lot, paid when opening and again when closing (default 0).
+More realistic trading costs come with backtesting. Profit in another currency is
 converted at the current rate from the same source. If the source lacks that pair, creating the
-session asks for a fixed rate. Not included at first: leverage and margin limits, overnight interest.
+session asks for a fixed rate. Used margin is shown but not enforced at
+first: no margin calls or refused orders. Overnight interest isn't included.
+
+**Statistics** come in two separate groups:
+
+- *Account now*, with the open trades: balance, equity, profit or loss of open trades, used and free margin,
+  margin level, what would be lost if every stop were hit, and how many trades have no stop. What a partly
+  closed trade has already earned is shown here too.
+- *Completed trades*: count, win rate, average win and loss, profit factor, average per trade, largest
+  drawdown, commission, and how many were ambiguous. A trade counts here once all of it is closed.
 
 **Rewinding** past a fill or change asks first, then undoes everything after that time. What was
 undone is kept in the session file and can be viewed, but no longer counts.
@@ -75,12 +92,12 @@ undone is kept in the session file and can be viewed, but no longer counts.
 
 **Session:** charts on the left, about 80%, and a sidebar on the right with panels that fold:
 
-- **Session:** source, progress, balance and equity
+- **Session:** source, progress
+- **Account:** the "account now" figures above
 - **New trade:** symbol (follows the selected chart), direction, order type, size, stop, target; shows
   the risk in money and the risk/reward ratio
 - **Open:** trades and pending orders with live profit or loss; edit or close from here
-- **Closed:** past trades and basic stats: count, win rate, average win and loss, profit factor,
-  largest drawdown
+- **Closed:** past trades and the "completed trades" figures
 
 Below the charts: step, play, speed, go to date. Selecting a trade shows its history of changes and
 notes, and its lines and markers on the charts.
@@ -107,7 +124,7 @@ strategy in place of the user, so it must never depend on the interface.
 
 ## 8. Order of work
 
-1. `trading/`, with thorough tests of the fill rules
+1. `trading/`, with thorough tests of the fill rules (done)
 2. Sources and session files
 3. Home and session screens; market orders, lines, closing
 4. Limit and stop entries, trailing stops, partial closes, rewinding
@@ -116,9 +133,11 @@ strategy in place of the user, so it must never depend on the interface.
 
 Later: detached chart windows, backtesting, live sources, links in notes.
 
-## 9. Assumptions to check
+## 9. Decided
+
+2026-12-26:
 
 - A new account starts with 10,000 USD and no commission.
-- Candles show mid prices by default.
+- Candles show mid prices by default. (MetaTrader draws bid prices; the source setting can match that.)
 - One account per session, with nothing carried over between sessions.
-- Trades still open at the end of a session don't count in the stats.
+- Open trades have their own figures, separate from the statistics of completed trades.

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fxt-replay"
+version = "0.1.0"
+description = "Replay market history, place simulated trades, and review how they were managed."
+requires-python = ">=3.12"
+dependencies = []                     # the trade engine needs none; the app's come with its first screens
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fxtreplay"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
