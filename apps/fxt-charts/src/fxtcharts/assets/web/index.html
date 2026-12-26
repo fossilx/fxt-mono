@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>fxt-charts</title>
+<style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    #workspace { position: absolute; inset: 0; }
+    #workspace, #workspace > * { outline: none; }                /* keyboard focus sits on the whole workspace */
+</style>
+</head>
+<body>
+<div id="workspace"></div>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="vendor/vela.js"></script>
+<script src="host.js"></script>
+<script src="indicators.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,30 +1,61 @@
-# fxt monorepo
+# `fxt` monorepo
 
-Independent projects in one repo. Each Python project is its own pixi project
-with its own environment; run commands from inside the project's folder.
+The repo contains projects that are split between two types:
+1. libraries at the root
+2. code-bases that aren't deps, such as for apps, within `apps`
 
-| folder        | what                                   | package    |
-|---------------|----------------------------------------|------------|
-| `fxt-lake/`   | data lake: ingest, derive, read        | `fxtlake`  |
-| `fxt-lab/`    | experiments for ML and manual trading  | `fxtlab`   |
-| `fxt-journal/`| gui app for training/strat dev         |            |
+Each project is it's own pixi project, with its own environment.
+Each command should be executed from within each project's folder.
+
+**libraries**
+
+| folder        | what                                   | package            |
+|---------------|----------------------------------------|--------------------|
+| `fxt-lake/`   | data lake: ingest, derive, read        | `fxtlake`          |
+| `fxt-lab/`    | experiments for ML and manual trading  | `fxtlab`           |
+| `fxt-shell/`  | app shell using qml for gui apps       | `fxtshell`         |
+
+**apps**
+These may change at any time, but it currently has (or will have)...
+| folder             | what                                                   |
+|--------------------|--------------------------------------------------------|
+| `apps/fxt-charts/` | test app to verifying charting works for future app    |
+| `apps/fxt-journal/`| gui app for training/strat dev (WIP)                   |
+| `apps/fxt-replay/` | financial reply app (WIP)                              |
 
 
-
-## Dependency rules
-
-- `fxt-lake` depends on nothing else in this repo. Never import `fxtlab` or
-  `fxt_journal` from `fxtlake`.
-- `fxt-lab` depends on `fxt-lake` (editable path dependency in `fxt-lab/pixi.toml`).
-- `fxt-journal` is an independent project. It may depend on `fxt-lake` in the
-  future. Don't change anything in `fxt-journal/` unless explicitly asked; if a
-  change elsewhere (e.g. to the `fxtlake` API) could affect it, say so instead.
+## Content
 
 - New lake code goes in `fxtlake` only if it makes sense without `fxtlab`
   (raw data, bars, custom series, metadata). Anything with research choices
   (features, events, labels, weights) goes in `fxtlab`.
 
-Each project has its own `CLAUDE.md` with its layout, apps and rules.
+- Each project has its own `CLAUDE.md` with its layout, apps and rules.
+
+
+
+
+
+## Dependency rules
+The top-level directories starting with `fxt-` are libs that are meant to be
+used by other libs and/or the projects in the `apps` dir. Any cross-repo deps
+are specified as editable dependencies within that project's `toml` file, 
+usually `pixi.toml`, but may be `pyproject.toml`.
+
+**libraries**
+- `fxt-lake`: should **never** depend on anything else in the repo.
+- `fxt-lab`: depends on `fxt-lake`
+- `fxt-shell`: no `fxt-` deps as of yet
+
+**apps**
+- `fxt-journal`: currently an independent project
+  - gui eventually be updated to depend on `fxt-shell`
+  - data loading may be updated to depend on `fxt-lake`
+  - for now, unless explicitly asked, don't modify `fxt-journal`. if a change
+    elsewhere would impact `fxt-journal`, say so instead.
+
+- `fxt-charts`: depends on `fxt-shell`
+- `fxt-replay`: will depend on `fxt-shell`, and probably `fxt-lake`
 
 
 
@@ -61,8 +92,7 @@ pixi run test-all
 
 ### for apps
 
-This only applies to `fxt-journal` as of now, but if the project has a single 
-entry point:
+They will probably provide the following entry point:
 ```sh
 pixi run app
 ```

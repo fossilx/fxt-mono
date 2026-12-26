@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fxt-charts"
+version = "0.1.0"
+description = "A TradingView-style chart workspace with Python indicators and bar replay."
+requires-python = ">=3.12"
+#! fxt-shell comes from the monorepo: pixi.toml points at ../fxt-shell
+dependencies = [
+    "fxt-shell",
+    "numpy>=2.2,<3",
+    "pydantic>=2.13,<3",
+    "pyside6>=6.12.1,<6.13",          # the full package: QtWebEngine
+    "tzdata>=2025.2",                 # New York time on Windows
+]
+
+[project.scripts]
+fxt-charts = "fxtcharts.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fxtcharts"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

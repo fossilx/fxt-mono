@@ -1,0 +1,153 @@
+"""The real app in one offscreen window: what the charts hold must match what Python says."""
+
+import json
+
+import pytest
+
+from fxtshell import AppInfo
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    from driver import Driver
+
+    home = tmp_path_factory.mktemp("home")
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(AppInfo, "config_dir", property(lambda self: home / "config"))
+        m.setattr(AppInfo, "data_dir", property(lambda self: home / "data"))
+        d = Driver()
+        d.home = home
+        d.until(lambda: d.js("!!window.fxtWorkspace"), what="page start")
+        drawn(d)
+        yield d
+        d.close()
+
+
+HELD = """[...fxtIndicators].map(i => ({
+    id: i.spec.id, symbol: i.ctx.symbol.split(":").pop(), tf: i.ctx.timeframe, inputs: i.inputs, idle: !i.busy,
+    bars: i.ctx.bars().map(b => [b.time, b.open, b.high, b.low, b.close, b.volume]),
+    rows: i.held ? i.ctx.bars().map(b => i.held.rows.get(b.time) || null) : null }))"""
+
+
+def drawn(d, count=6):
+    d.settle()
+    d.until(lambda: d.js("[...fxtIndicators].filter(i => i.held && !i.busy).length") == count, what="indicators")
+
+
+def assert_matches_python(d):
+    svc = d.charts._svc
+    held = d.js(HELD)
+    assert len(held) == 6
+    for h in held:
+        times = [b[0] for b in h["bars"]]
+        assert h["bars"] == svc.bars(h["symbol"], h["tf"], start=times[0]), (h["symbol"], h["tf"])
+        truth = svc.indicator(h["id"], h["symbol"], h["tf"], h["inputs"], times[0], times[-1])
+        assert truth["time"] == times
+        assert [list(r) for r in zip(*truth["values"].values())] == \
+               [dict_order(h["id"], r, truth["values"]) for r in h["rows"]], h["id"]
+
+
+def dict_order(id, row, values):
+    """The page keeps values in plot order; Python's dict may use another."""
+    from fxtcharts.indicators import get
+    by_key = dict(zip([p.key for p in get(id).plots], row))
+    return [by_key[k] for k in values]
+
+
+def test_first_run_layout(app):
+    assert app.js("fxtWorkspace.cells().map(c => c.symbol + ' ' + c.timeframe)") == [
+        "EURUSD 60", "EURUSD 15", "GBPUSD 240", "USDJPY 1D"]
+    s = app.js("fxtWorkspace.cell('main').chart.inspect()")["indicators"]
+    assert [i["nativeType"] for i in s] == ["fxt.bbands", "fxt.bbands", "fxt.rsi"]
+    assert s[0]["paneId"] == s[1]["paneId"] == "price" != s[2]["paneId"]           # RSI has its own pane
+    assert_matches_python(app)
+
+
+def test_stepping(app):
+    for step in ("1", "15", "240", "1D"):
+        app.charts.step = step
+        for _ in range(4):
+            app.charts.stepForward()
+            app.settle()
+        drawn(app)
+        assert_matches_python(app)
+
+
+def test_steps_faster_than_the_page_can_draw(app):
+    app.charts.step = "5"
+    for _ in range(25):
+        app.charts.stepForward()
+    drawn(app)
+    assert_matches_python(app)
+
+
+def test_playing(app):
+    app.charts.step, app.charts.speed = "15", 20
+    before = app.charts._feed.cursor
+    app.charts.play()
+    app.wait(3000)
+    app.charts.pause()
+    drawn(app)
+    assert app.charts._feed.cursor > before + 10 * 900
+    assert_matches_python(app)
+
+
+def test_switching_a_chart_while_playing(app):
+    app.charts.play()
+    app.wait(400)
+    app.js("fxtWorkspace.cell('main').chart.setMarket({symbol: 'AUDUSD', timeframe: '5'}), 0")
+    app.wait(1500)
+    app.charts.pause()
+    drawn(app)
+    assert {(h["symbol"], h["tf"]) for h in app.js(HELD) if h["id"] == "rsi"} == {("AUDUSD", "5")}
+    assert_matches_python(app)
+    assert ("AUDUSD", "5") in app.charts._svc.watched
+
+
+def test_going_back_keeps_the_workspace(app):
+    app.charts.stepBack()
+    drawn(app)
+    assert_matches_python(app)
+    assert app.charts.goTo("2024-11-05 09:30") == ""
+    drawn(app)
+    assert_matches_python(app)
+    newest = max(h["bars"][-1][0] for h in app.js(HELD))
+    assert newest < app.charts._feed.cursor * 1000 == 1730799000000
+    bands = [h["inputs"] for h in app.js(HELD) if h["id"] == "bbands"]
+    assert sorted((b["length"], b["mult"]) for b in bands) == [(20, 2), (50, 2.5)]
+    assert "data runs" in app.charts.goTo("2010-01-01") and "date like" in app.charts.goTo("soon")
+
+
+def test_changing_an_input(app):
+    app.js("fxtWorkspace.cell('main').chart.indicators().find(i => i.nativeType === 'fxt.rsi').setInput('length', 7), 0")
+    drawn(app)
+    assert [h["inputs"]["length"] for h in app.js(HELD) if h["id"] == "rsi"] == [7]
+    assert_matches_python(app)
+
+
+def test_theme_follows_the_shell(app):
+    app.shell.prefs.set("appearance", "theme_id", "light")
+    app.wait(400)
+    assert app.js("fxtWorkspace.cell('main').chart.renderer.getConfig()") is not None
+    assert app.js("getComputedStyle(document.body).backgroundColor") == "rgb(244, 245, 247)"
+    app.shell.prefs.set("appearance", "theme_id", "dark")
+
+
+def test_workspace_is_saved_and_nothing_failed(app):
+    app.wait(900)
+    saved = json.loads((app.home / "data" / "workspace.json").read_text())
+    main = next(c for c in saved["charts"] if c["id"] == "main")
+    assert "AUDUSD" in main["symbol"] and len(main["indicators"]["natives"]) == 3
+    assert app.errors == []
+
+
+def test_long_settings_pages_show_a_scroll_bar(app):
+    app.js("fxtWorkspace.chart.renderer.openSettings(), 0")
+    app.wait(600)
+    bar = app.js("""(() => {
+        const look = root => { for (const e of root.querySelectorAll("*")) {
+            if (e.className === "vela-sd-pane") return e;
+            const hit = e.shadowRoot && look(e.shadowRoot); if (hit) return hit } };
+        const e = look(document); return [e.scrollHeight > e.clientHeight, e.offsetWidth - e.clientWidth] })()""")
+    app.js("fxtWorkspace.chart.renderer.closeDialogs(), 0")
+    assert bar[0] and bar[1] > 0

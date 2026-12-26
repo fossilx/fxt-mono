@@ -1,0 +1,15 @@
+{
+    "name": "fxt-charts-web",
+    "private": true,
+    "description": "Bundles the vendored chart library. Only needed to change its version.",
+    "type": "module",
+    "scripts": {
+        "build": "esbuild vela.js --bundle --minify --format=iife --global-name=VelaKit --target=chrome120 --legal-comments=none --outfile=../src/fxtcharts/assets/web/vendor/vela.js && node copy-licenses.js"
+    },
+    "dependencies": {
+        "@luxalgo/vela": "0.11.7"
+    },
+    "devDependencies": {
+        "esbuild": "^0.28.0"
+    }
+}

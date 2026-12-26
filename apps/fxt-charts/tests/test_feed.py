@@ -1,0 +1,87 @@
+from datetime import datetime, timezone
+
+import numpy as np
+import pytest
+
+from fxtcharts.core.bars import NEW_YORK, TIMEFRAMES, Bars
+from fxtcharts.core.feed import ReplayFeed
+
+
+def ts(*args):
+    return int(datetime(*args, tzinfo=timezone.utc).timestamp())
+
+
+def same(a: Bars, b: Bars):
+    for c in Bars.__slots__:
+        np.testing.assert_array_equal(getattr(a, c), getattr(b, c), err_msg=c)
+
+
+def test_market_hours(source):
+    t = source.minutes("EURUSD").time
+    local = [datetime.fromtimestamp(int(x), NEW_YORK) for x in t[np.r_[True, np.diff(t) > 60]][1:]]
+    assert {(d.weekday(), d.hour, d.minute) for d in local} == {(6, 17, 0)}       # reopens Sunday 17:00, all year
+    assert len(np.unique(t)) == len(t)
+
+
+def test_prices_are_sane_and_repeatable(source):
+    from fxtcharts.core.synthetic import SyntheticSource
+    for i in source.instruments():
+        b = source.minutes(i.symbol)
+        assert (b.high >= np.maximum(b.open, b.close)).all() and (b.low <= np.minimum(b.open, b.close)).all()
+        assert 0.5 < b.close.min() / b.close[0] and b.close.max() / b.close[0] < 2
+    same(SyntheticSource().minutes("USDJPY"), source.minutes("USDJPY"))
+
+
+@pytest.mark.parametrize("tf", TIMEFRAMES)
+def test_no_lookahead(source, cut, tf):
+    """Bars at any cursor are the ones you'd get if the later data didn't exist."""
+    feed = ReplayFeed(source)
+    cursors = [ts(2025, 3, 12, 12, 14), ts(2025, 3, 12, 12, 0), ts(2025, 3, 9, 21, 1),      # DST Sunday open
+               ts(2025, 3, 14, 20, 59), ts(2025, 3, 15, 12, 0), ts(2025, 11, 2, 22, 7)]
+    for cursor in cursors:
+        feed.seek(cursor)
+        blind = ReplayFeed(cut(source, cursor))
+        same(feed.bars("GBPUSD", tf, limit=300), blind.bars("GBPUSD", tf, limit=300))
+
+
+def test_daily_and_weekly_sessions(feed):
+    for tf, days in (("1D", {0, 1, 2, 3, 6}), ("1W", {6})):
+        opens = [datetime.fromtimestamp(int(t), NEW_YORK) for t in feed.bars("EURUSD", tf).time[1:]]
+        assert {d.weekday() for d in opens} == days and {(d.hour, d.minute) for d in opens} == {(17, 0)}
+
+
+@pytest.mark.parametrize("step", ["1", "15", "240", "1D"])
+def test_updates_rebuild_the_same_bars(feed, step):
+    """Applying each step's changes gives exactly what a fresh load gives."""
+    held = {tf: {r[0]: r for r in feed.bars("EURUSD", tf).rows()} for tf in ("5", "60", "240", "1D", "1W")}
+    for _ in range(40):
+        before = feed.cursor
+        feed.step(step)
+        assert feed.cursor > before
+        for tf, bars in held.items():
+            bars.update({r[0]: r for r in feed.changed("EURUSD", tf, before).rows()})
+    for tf, bars in held.items():
+        assert list(bars.values()) == feed.bars("EURUSD", tf).rows(), tf
+
+
+def test_stepping(feed):
+    assert feed.step("60") == ts(2025, 3, 12, 13, 0)              # from 12:14 to the end of that hour
+    assert feed.step("60") == ts(2025, 3, 12, 14, 0)
+    assert feed.step_back("60") == ts(2025, 3, 12, 13, 0)
+    feed.seek(ts(2025, 3, 14, 21, 0))                             # Friday close (EDT)
+    assert feed.step("60") == ts(2025, 3, 16, 22, 0)              # first hour after the weekend
+    feed.seek(feed.last)
+    assert feed.at_end and feed.step("60") == feed.last
+    feed.seek(0)
+    assert feed.cursor == feed.first and feed.step_back("1D") == feed.first
+
+
+def test_ranges(feed):
+    b = feed.bars("EURUSD", "60")
+    same(feed.bars("EURUSD", "60", int(b.time[-50]), int(b.time[-10])), b[slice(len(b) - 50, len(b) - 9)])
+    same(feed.bars("EURUSD", "60", end=int(b.time[-10]), limit=5), b[slice(len(b) - 14, len(b) - 9)])
+    assert len(feed.bars("EURUSD", "60", start=feed.last)) == 0
+    with pytest.raises(ValueError):
+        feed.bars("NOPE", "60")
+    with pytest.raises(ValueError):
+        feed.bars("EURUSD", "7")
