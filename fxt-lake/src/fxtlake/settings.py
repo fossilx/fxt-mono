@@ -11,7 +11,7 @@ It comes from the `FXTLAKE_DATA` env var, which each pixi project that uses the
 lake sets in its `[activation.env]`:
 
     FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/data"                # in fxt-lake
-    FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../fxt-lake/data"    # in fxt, fxt-journal
+    FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../../fxt-lake/data"    # in fxt, fxt-journal
 
 There is deliberately no default: a guessed path would point at an empty dir in
 every project but this one, and nothing would tell you.
@@ -66,5 +66,5 @@ def get_settings() -> LakeSettings:
     except ValidationError as e:
         raise RuntimeError(
             f"{ENV_VAR} isn't set. Add it to [activation.env] in this project's pixi.toml, "
-            f'e.g. {ENV_VAR} = "$PIXI_PROJECT_ROOT/../fxt-lake/data"'
+            f'e.g. {ENV_VAR} = "$PIXI_PROJECT_ROOT/../../fxt-lake/data"'
         ) from e

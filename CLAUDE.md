@@ -4,7 +4,7 @@ The repo contains projects that are split between two types:
 1. libraries at the root
 2. code-bases that aren't deps, such as for apps, within `apps`
 
-Each project is it's own pixi project, with its own environment.
+Each project is its own pixi project, with its own environment.
 Each command should be executed from within each project's folder.
 
 **libraries**
@@ -19,9 +19,9 @@ Each command should be executed from within each project's folder.
 These may change at any time, but it currently has (or will have)...
 | folder             | what                                                   |
 |--------------------|--------------------------------------------------------|
-| `apps/fxt-charts/` | test app to verifying charting works for future app    |
+| `apps/fxt-charts/` | test app to verify charting works for future app       |
 | `apps/fxt-journal/`| gui app for training/strat dev (WIP)                   |
-| `apps/fxt-replay/` | financial reply app (WIP)                              |
+| `apps/fxt-replay/` | financial replay app (WIP)                             |
 
 
 ## Content
@@ -42,6 +42,9 @@ used by other libs and/or the projects in the `apps` dir. Any cross-repo deps
 are specified as editable dependencies within that project's `toml` file, 
 usually `pixi.toml`, but may be `pyproject.toml`.
 
+Nothing in the repo may depend on a project in `apps/`. If something there 
+needs to be shared, move that part into a library at the root.
+
 **libraries**
 - `fxt-lake`: should **never** depend on anything else in the repo.
 - `fxt-lab`: depends on `fxt-lake`
@@ -49,7 +52,7 @@ usually `pixi.toml`, but may be `pyproject.toml`.
 
 **apps**
 - `fxt-journal`: currently an independent project
-  - gui eventually be updated to depend on `fxt-shell`
+  - gui will probably eventually be updated to depend on `fxt-shell`
   - data loading may be updated to depend on `fxt-lake`
   - for now, unless explicitly asked, don't modify `fxt-journal`. if a change
     elsewhere would impact `fxt-journal`, say so instead.
