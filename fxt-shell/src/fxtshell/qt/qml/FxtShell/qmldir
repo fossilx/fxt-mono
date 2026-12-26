@@ -1,0 +1,25 @@
+module FxtShell
+AboutDialog 1.0 AboutDialog.qml
+AppButton 1.0 AppButton.qml
+AppComboBox 1.0 AppComboBox.qml
+AppLabel 1.0 AppLabel.qml
+AppMenu 1.0 AppMenu.qml
+AppMenuBar 1.0 AppMenuBar.qml
+AppMenuItem 1.0 AppMenuItem.qml
+AppMenuSeparator 1.0 AppMenuSeparator.qml
+AppSpinBox 1.0 AppSpinBox.qml
+AppSwitch 1.0 AppSwitch.qml
+AppTextField 1.0 AppTextField.qml
+Icon 1.0 Icon.qml
+IconButton 1.0 IconButton.qml
+Modal 1.0 Modal.qml
+ResizeHandles 1.0 ResizeHandles.qml
+RestartPrompt 1.0 RestartPrompt.qml
+SettingField 1.0 SettingField.qml
+SettingsDialog 1.0 SettingsDialog.qml
+ShellWindow 1.0 ShellWindow.qml
+StatusBar 1.0 StatusBar.qml
+ThemePopup 1.0 ThemePopup.qml
+TitleBar 1.0 TitleBar.qml
+WindowButton 1.0 WindowButton.qml
+WindowButtons 1.0 WindowButtons.qml

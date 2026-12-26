@@ -1,0 +1,101 @@
+# fxt-shell
+
+The window the fxt desktop apps share: title bar, status bar, themes, fonts, settings dialog and a
+set of themed controls. It was copied out of `fxt-journal`, which still has its own version.
+
+```bash
+pixi install
+pixi run demo       # a small app built on the shell
+pixi run test
+```
+
+## Making an app
+
+The demo (`src/fxtshell/demo/`) is meant to be copied. The Python side:
+
+```python
+import sys
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+from fxtshell import AppInfo, SettingsSection, ShellApp
+
+
+class MySettings(BaseModel):
+    rows: int = Field(20, ge=1, le=200, description="Rows per page.")
+
+
+shell = ShellApp(
+    AppInfo(id="my-app", name="My app", version="0.1.0"),
+    content=Path(__file__).parent / "Main.qml",
+    sections=[SettingsSection("my-app", "My app", MySettings)],
+    # web_engine=True,              # if the content has a WebEngineView (add `pyside6` to your deps)
+)
+shell.expose("bridge", MyBridge())  # a QObject; QML sees it as `bridge`
+sys.exit(shell.run())
+```
+
+And the QML, loaded into the middle of the window:
+
+```qml
+import QtQuick
+import FxtShell
+
+Item {
+    property string windowTitle: "Overview"                     // optional hooks, see ShellWindow.qml
+    property Component titleBarContent: AppLabel { text: "…" }
+    property Component statusBarContent: AppLabel { text: "…" }
+
+    AppButton {
+        text: "Rows: " + prefs.values["my-app"].rows            // follows the settings dialog
+        onClicked: win.toast("Hello")
+    }
+}
+```
+
+## Application menu
+
+Optional: an app gets one by adding `appMenu` to its root item. It sits in the title bar, or in a row
+of its own when the system's title bar is used.
+
+```qml
+property Component appMenu: AppMenuBar {
+    AppMenu {
+        title: "&File"
+        Action { text: "&Open…"; shortcut: "Ctrl+O"; onTriggered: bridge.open() }
+        AppMenuSeparator {}
+        AppMenuItem { action: win.actions.preferences }
+        AppMenuItem { action: win.actions.quit }
+    }
+}
+```
+
+`&` marks the letter used with Alt. The shell provides `win.actions.preferences` (Ctrl+,), `theme`,
+`fullScreen` (F11), `about` and `quit` (Ctrl+Q); their shortcuts work even without a menu. The demo
+also shows a nested menu, a check mark and a disabled entry.
+
+## What QML can use
+
+| name       | what                                                                             |
+|------------|----------------------------------------------------------------------------------|
+| `theme`    | `theme.c.<color>`, `theme.chart.<color>`, `theme.radius.*`, `theme.fonts.*`      |
+| `prefs`    | `prefs.values.<section>.<key>`: your settings, kept up to date                   |
+| `win`      | `win.toast(text)`, `win.openSettings(section)`, `win.actions.*`                  |
+| `platform` | OS and desktop decisions; components never test the OS themselves                |
+| `app`      | name, version, restart                                                           |
+
+`import FxtShell` gives `AppButton`, `AppComboBox`, `AppLabel`, `AppSpinBox`, `AppSwitch`,
+`AppTextField`, `Icon`, `IconButton`, `Modal`, and `AppMenuBar`, `AppMenu`, `AppMenuItem` and
+`AppMenuSeparator`.
+
+In Python, `shell.section("my-app")` returns your settings model, and
+`shell.prefs.sectionChanged` fires with the section id when one changes.
+
+## Files
+
+Each app keeps its own folder, named after `AppInfo.id` (on Linux `~/.config/<id>/`): `settings.json`
+and `themes/`, where users can drop theme JSON files (`extends` and `@token` references work).
+
+## Licenses
+
+Inter and Fira Code: SIL Open Font License 1.1 (`src/fxtshell/assets/fonts/OFL-*.txt`).
