@@ -109,6 +109,8 @@
         ws.cells().forEach(follow);
         ws.on("cell:created", ({ id }) => follow(ws.cell(id)));
         ws.on("cell:active", reportActive);
+        ws.keymap.register({ id: "fxt.enlarge", keys: "mod+enter", label: "Enlarge chart, or back to the grid", category: "Chart",
+                             run: e => { if (!e.repeat) ws.maximizeCell(ws.maximizedCell ? null : ws.active.id); return true; } });
         for (const k of host.shortcuts)
             ws.keymap.register({ ...k, run: () => { host.call("shortcut", k.id); return true; } });
         window.fxtWorkspace = ws;                                // for the console and the tests
@@ -118,12 +120,14 @@
 
     // Going back in time: drop every loaded bar and build the same workspace again.
     function reopen() {
+        const enlarged = ws.maximizedCell;                       // not part of the saved state
         saved = JSON.stringify(ws.getState());
         ws.destroy();
         listeners.clear();
         sharedBarStore.clear();
         el.replaceChildren();
         open();
+        if (enlarged) ws.maximizeCell(enlarged);
     }
 
     const afterPaint = done => requestAnimationFrame(() => setTimeout(done, 0));
@@ -136,6 +140,7 @@
     });
     host.on("reload", () => { reopen(); afterPaint(() => host.call("drawn")); });
     host.on("marks", marks.set);
+    host.on("shortcuts", () => ws.keymap.handleKeydown(new KeyboardEvent("keydown", { key: "?", shiftKey: true })));
     host.on("theme", theme => {
         host.theme = theme;
         applyPageTheme(theme);

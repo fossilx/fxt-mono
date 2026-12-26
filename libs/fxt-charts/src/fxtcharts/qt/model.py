@@ -34,7 +34,7 @@ class ChartModel(QObject):
 
     # ---- between the model and the page
     reply = Signal(int, str)                 # request id, {"ok": true, "data"} or {"ok": false, "error"}
-    event = Signal(str, str)                 # "bars" | "reload" | "theme" | "marks", JSON
+    event = Signal(str, str)                 # "bars" | "reload" | "theme" | "marks" | "shortcuts", JSON
     cursorShapeChanged = Signal(str)
 
     def __init__(self, feed: Feed, layout: str | None = None, start: StartLayout | None = None,

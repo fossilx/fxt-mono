@@ -36,6 +36,30 @@ ChartWorkspace { model: charts; onMessage: text => win.toast(text) }
 Moving the feed's clock (`feed.step("15")`, `feed.advance(t)`, `feed.seek(t)`) updates every chart
 that follows it. `charts.busy` is true until the page has drawn the last move, so playback can wait.
 
+### Enlarging a chart
+
+**Ctrl+Enter** gives the selected chart the whole grid, and brings the grid back. The mouse does the
+same: move it near the bottom of a chart and click **Maximize chart**. The other charts keep
+following the clock, and going back in time keeps the chart enlarged. It isn't saved in the layout.
+(The button at a chart's top right enlarges one pane inside that chart, such as its RSI.)
+
+### Keyboard shortcuts
+
+**?** on a chart lists every shortcut, including the ones your app adds:
+
+```python
+charts.add_shortcut("shift+arrowright", "Forward one step", player.stepForward, "Replay")   # before the view loads
+```
+
+To open the same list from a menu, call `showShortcuts()` on the `ChartWorkspace`:
+
+```qml
+Action { text: "&Keyboard shortcuts"; onTriggered: workspace.showShortcuts() }
+```
+
+Shortcuts the app defines in QML (`Action { shortcut: … }`) aren't in the list; its menus show those.
+The charts use Alt with H, L, P, R, T and V, so don't give a top-level menu one of those letters (`&Help`).
+
 ### Lines
 
 ```python

@@ -12,6 +12,13 @@ Item {
     signal message(string text)              // errors and notices worth showing the user
     signal crashed()                         // the web view died and is loading again
 
+    // The list of keyboard shortcuts (also "?" on a chart), for the app's Help menu. It includes the
+    // ones the app added with add_shortcut.
+    function showShortcuts() {
+        web.forceActiveFocus()               // so Escape closes it
+        model.event("shortcuts", "{}")
+    }
+
     Component.onCompleted: {
         model.setTheme(theme.webJson())
         channel.registerObject("host", model)

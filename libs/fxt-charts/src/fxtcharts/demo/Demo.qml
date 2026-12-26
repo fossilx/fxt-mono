@@ -5,6 +5,20 @@ import FxtShell
 import FxtCharts
 
 Item {
+    property Component appMenu: AppMenuBar {
+        AppMenu {
+            title: "&File"
+            AppMenuItem { action: win.actions.preferences }
+            AppMenuSeparator {}
+            AppMenuItem { action: win.actions.quit }
+        }
+        AppMenu {
+            title: "Help"                    // no Alt letter: Alt+H draws a horizontal line on a chart
+            Action { text: "&Keyboard shortcuts"; onTriggered: workspace.showShortcuts() }
+            AppMenuSeparator {}
+            AppMenuItem { action: win.actions.about }
+        }
+    }
     property Component statusBarContent: Item {
         AppLabel { anchors.verticalCenter: parent.verticalCenter; text: sourceName; level: "caption" }
     }
@@ -24,6 +38,7 @@ Item {
             spacing: 0
 
             ChartWorkspace {
+                id: workspace
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 model: charts
