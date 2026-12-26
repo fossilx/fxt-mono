@@ -7,7 +7,7 @@ name = "fxt-charts"
 version = "0.1.0"
 description = "A TradingView-style chart workspace with Python indicators and bar replay."
 requires-python = ">=3.12"
-#! fxt-shell comes from the monorepo: pixi.toml points at ../../fxt-shell
+#! fxt-shell comes from the monorepo: pixi.toml points at ../../libs/fxt-shell
 dependencies = [
     "fxt-shell",
     "numpy>=2.2,<3",

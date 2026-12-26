@@ -27,20 +27,20 @@ dist/
 !**/.pixi/config.toml
 
 #! the lake's data: never in git (see fxt-lake/CLAUDE.md)
-fxt-lake/data
+/data
 
 #! marimo
 __marimo__
 
 #! jupyter (fxt-lab)
-fxt-lab/jupyter/.jupyter/lab/
-fxt-lab/jupyter/.jupyter/serverconfig/
+libs/fxt-lab/jupyter/.jupyter/lab/
+libs/fxt-lab/jupyter/.jupyter/serverconfig/
 *.ipynb
 *.ipynb_checkpoints*
 
 #! research runs (fxt-lab): datasets and run outputs stay local; .db files are tracked for now
-fxt-lab/runs/**/data/
-fxt-lab/runs/**/artifacts/
-fxt-lab/runs/**/*.db-wal
-fxt-lab/runs/**/*.db-shm
-fxt-lab/runs/**/results/**/*.parquet
+libs/fxt-lab/runs/**/data/
+libs/fxt-lab/runs/**/artifacts/
+libs/fxt-lab/runs/**/*.db-wal
+libs/fxt-lab/runs/**/*.db-shm
+libs/fxt-lab/runs/**/results/**/*.parquet

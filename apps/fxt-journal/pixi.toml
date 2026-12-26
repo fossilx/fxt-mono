@@ -13,7 +13,7 @@ platforms = [
 
 
 [activation.env]
-FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../../fxt-lake/data"   # see fxtlake.settings
+FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../../data"   # see fxtlake.settings
 
 
 [dependencies]

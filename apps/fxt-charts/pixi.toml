@@ -16,7 +16,7 @@ python = "3.13.*"
 
 [pypi-dependencies]
 fxt-charts = { path = ".", editable = true }
-fxt-shell = { path = "../../fxt-shell", editable = true }
+fxt-shell = { path = "../../libs/fxt-shell", editable = true }
 
 [feature.dev.pypi-dependencies]
 pytest = ">=8.0,<10"

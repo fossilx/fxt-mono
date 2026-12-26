@@ -20,7 +20,7 @@ notebook = { features = ["apps", "notebook"], solve-group = "main" }
 #env = { PYTHONTZPATH = "$CONDA_PREFIX/share/zoneinfo" }
 [activation.env]
 PYTHONTZPATH = "$CONDA_PREFIX/share/zoneinfo"
-FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../fxt-lake/data"   # see fxtlake.settings
+FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../../data"   # see fxtlake.settings
 
 
 [dependencies] #shared by all

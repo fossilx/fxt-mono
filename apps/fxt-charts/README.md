@@ -9,7 +9,7 @@ pixi run app
 pixi run test
 ```
 
-Needs `../../fxt-shell` (the window, themes and settings).
+Needs `../../libs/fxt-shell` (the window, themes and settings).
 
 ## Using it
 

@@ -14,7 +14,7 @@ lib = { features = [], solve-group = "main" }   # no `apps` extra: tests here fa
 
 [activation.env]
 PYTHONTZPATH = "$CONDA_PREFIX/share/zoneinfo"   # time zone support
-FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/data"         # see fxtlake.settings
+FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../../data"         # see fxtlake.settings
 
 
 #! runtime deps live in pyproject.toml; only python + tools here
