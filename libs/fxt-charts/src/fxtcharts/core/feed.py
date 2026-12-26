@@ -49,7 +49,8 @@ def timeframes_for(resolution: int) -> list[str]:
 
 
 class ReplayFeed:
-    def __init__(self, source: BarSource, cursor: int | None = None):
+    def __init__(self, source: BarSource, cursor: int | None = None, first: int | None = None):
+        """`first` keeps the clock from going back further; the bars before it still show as history."""
         self.source = source
         self.name = source.name
         self.resolution = source.resolution
@@ -65,6 +66,8 @@ class ReplayFeed:
         self._calendar = next(iter(self.instruments))
         t = source.bars(self._calendar).time
         self.first, self.last = int(t[0]) + self.resolution, int(t[-1]) + self.resolution
+        if first is not None:
+            self.first = min(max(self.first, first), self.last)
         self.cursor = self._clamp(cursor if cursor is not None else self.last)
 
     # ------------------------------------------------------------------ reading
@@ -156,10 +159,14 @@ class ReplayFeed:
 
     def step_back(self, tf: str) -> int:
         """Move to where the newest `tf` bar opened."""
+        return self.seek(self.previous(tf))
+
+    def previous(self, tf: str) -> int:
+        """Where step_back(tf) would go."""
         s = self.series(self._calendar, tf)
         n = self.known(s, self.cursor)
         first = int(s.first[max(0, s.count_at(n) - 1)])
-        return self.seek(int(s.base.time[first - 1]) + self.resolution if first else self.first)
+        return self._clamp(int(s.base.time[first - 1]) + self.resolution if first else self.first)
 
     @property
     def at_end(self) -> bool:

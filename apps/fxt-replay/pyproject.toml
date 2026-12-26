@@ -7,7 +7,14 @@ name = "fxt-replay"
 version = "0.1.0"
 description = "Replay market history, place simulated trades, and review how they were managed."
 requires-python = ">=3.12"
-dependencies = []                     # the trade engine needs none; the app's come with its first screens
+#! the fxt- packages come from the monorepo: pixi.toml points at ../../libs
+dependencies = [
+    "fxt-charts",
+    "fxt-lake",
+    "numpy>=2.5,<3",
+    "polars>=2.1.0,<3",
+    "pydantic>=2.14.4,<3",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fxtreplay"]

@@ -16,9 +16,15 @@ python = "3.13.*"
 
 [pypi-dependencies]
 fxt-replay = { path = ".", editable = true }
+fxt-shell = { path = "../../libs/fxt-shell", editable = true }
+fxt-charts = { path = "../../libs/fxt-charts", editable = true }
+fxt-lake = { path = "../../libs/fxt-lake", editable = true }
 
 [feature.dev.pypi-dependencies]
 pytest = ">=8.0,<10"
+
+[activation.env]
+FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../../data"
 
 [environments]
 default = { features = ["dev"], solve-group = "default" }

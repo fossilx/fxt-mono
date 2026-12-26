@@ -1,0 +1,33 @@
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+import polars as pl
+import pytest
+
+from fxtlake.derived.bars import ticks_to_bars
+
+LAKE_START = datetime(2024, 12, 30, tzinfo=UTC)            # crosses into 2025, so into a second file
+
+
+@pytest.fixture(scope="session")
+def lake_root(tmp_path_factory):
+    """A small lake with four days of ticks for two pairs, and the minute bars made from them."""
+    root = tmp_path_factory.mktemp("data") / "lake"
+    rng = np.random.default_rng(3)
+    for symbol, price, pip in (("EURUSD", 1.08, 1e-4), ("USDJPY", 150.0, 1e-2)):
+        n = 4 * 24 * 60 * 4
+        ms = np.sort(rng.choice(4 * 86_400_000, n, replace=False))
+        bid = price + np.cumsum(rng.normal(0, 0.4, n)) * pip
+        ticks = pl.DataFrame({
+            "dtime": [LAKE_START + timedelta(milliseconds=int(x)) for x in ms],
+            "bidPrice": bid, "askPrice": bid + rng.uniform(0.2, 2, n) * pip,
+            "bidVolume": np.ones(n), "askVolume": np.ones(n),
+        }).with_columns(pl.col("dtime").cast(pl.Datetime("ms", "UTC")))
+        for (year,), part in ticks.group_by(pl.col("dtime").dt.year()):
+            for layer, interval, data in (("raw", "TICK", part),
+                                          ("derived", "1MIN", ticks_to_bars(part.lazy(), "1MIN").collect())):
+                folder = (root / layer / "source=dukascopy" / "market=forex" / f"symbol={symbol}"
+                          / f"interval={interval}" / f"year={year}")
+                folder.mkdir(parents=True)
+                data.write_parquet(folder / f"{symbol}-{year}.parquet")
+    return root

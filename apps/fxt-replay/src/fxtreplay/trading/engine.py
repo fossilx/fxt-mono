@@ -40,6 +40,7 @@ class TradeEngine:
         self.events: list[Event] = list(events)
         self.next_id = next_id                      # never goes back, so ids stay unique after a rewind
         self._ticks = ticks
+        self.revision = 0                           # changes whenever the events do
         self._time = 0                              # when the bar being run becomes known
         self._rates = Rates(account, self.instruments, self.quotes)
         self._state = State(account.balance, self.events)
@@ -205,6 +206,7 @@ class TradeEngine:
         for n, event in enumerate(self.events):
             if event.seq == seq:
                 self.events[n] = replace(event, note=note)
+                self.revision += 1
                 return self.events[n]
         raise TradingError("That change is no longer part of the session.")
 
@@ -241,6 +243,7 @@ class TradeEngine:
         self.quotes.clear()
         self.quotes.update(quotes)
         self.now = time
+        self.revision += 1
         return undone
 
     # ------------------------------------------------------------------ one bar
@@ -364,6 +367,7 @@ class TradeEngine:
                       note)
         self._state.apply(event)
         self.events.append(event)
+        self.revision += 1
         return event
 
     def _new_trade(self, symbol: str, side: Side, units: int, price: float, at: int, stop: Price, target: Price,

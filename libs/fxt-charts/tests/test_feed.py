@@ -134,3 +134,19 @@ def test_listeners(feed):
 def test_lead_adds_earlier_bars(feed):
     b = feed.bars("EURUSD", "60")
     same(feed.bars("EURUSD", "60", start=int(b.time[-5]), lead=3), b[slice(len(b) - 8, len(b))])
+
+
+def test_the_clock_can_be_kept_from_going_back_too_far(source):
+    whole = ReplayFeed(source)
+    start = whole.first + 10 * 86_400
+    feed = ReplayFeed(source, first=start)
+    assert feed.first == feed.seek(0) == start
+    assert len(feed.bars("EURUSD", "1D")) > 5
+    assert feed.step_back("240") == start
+
+
+def test_previous_tells_where_step_back_goes(source):
+    feed = ReplayFeed(source)
+    for tf in ("1", "60", "1D"):
+        where = feed.previous(tf)
+        assert where < feed.cursor and feed.step_back(tf) == where

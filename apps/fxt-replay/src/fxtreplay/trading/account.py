@@ -55,6 +55,25 @@ class Rates:
         raise TradingError(f"No {currency}/{home} price to convert with. Give the account a fixed rate for {currency}.")
 
 
+def conversion_symbols(instruments: Iterable[Instrument], currency: str, home: str) -> list[str] | None:
+    """The pairs needed to turn `currency` into `home`, the way Rates does it; None if there is no way."""
+    pairs = {frozenset((i.base, i.quote)): i.symbol for i in instruments}
+
+    def direct(a: str, b: str) -> list[str] | None:
+        if a == b:
+            return []
+        symbol = pairs.get(frozenset((a, b)))
+        return None if symbol is None else [symbol]
+
+    if (found := direct(currency, home)) is not None:
+        return found
+    for via in ("USD", "EUR"):
+        a, b = direct(currency, via), direct(via, home)
+        if a is not None and b is not None:
+            return a + b
+    return None
+
+
 def profit(trade_side: Side, entry: float, price: float, units: int, rate: float) -> float:
     return (price - entry) * trade_side.sign * units * rate
 

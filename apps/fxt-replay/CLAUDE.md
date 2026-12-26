@@ -1,6 +1,6 @@
 # fxt-replay: notes for Claude
 
-Read `SPEC.md` first and use its words. Built so far: `trading/`.
+Read `SPEC.md` first and use its words. Built so far: `trading/`, `sources/` and `sessions/`. No screens yet.
 
 ```
 src/fxtreplay/trading/     no Qt, no files, no charts, no other fxt- package
@@ -9,6 +9,16 @@ src/fxtreplay/trading/     no Qt, no files, no charts, no other fxt- package
     engine.py   TradeEngine: commands in, events out; `advance` runs bars, `rewind` undoes
     state.py    orders, trades and balance, built only from events
     account.py  currency conversion, sizes, margin, the two groups of statistics
+src/fxtreplay/sources/     where prices come from; no Qt
+    base.py       the contract: Source, SourceType, SourceConfig
+    lake.py       the fxt lake; synthetic.py: made-up prices
+    registry.py   Sources: the types, and the user's configured sources (one JSON file)
+src/fxtreplay/sessions/    no Qt
+    spec.py       SessionSpec: what the user chooses when creating one
+    file.py       SessionFile: the `.fxr` SQLite file
+    folder.py     SessionFolder: list, create, duplicate, delete
+    data.py       a source cut to the session's dates, for the charts and for the engine
+    replay.py     ReplaySession: file + data + ReplayFeed + TradeEngine. Screens talk to this.
 ```
 
 - `trading/` must work without the app: a backtest will drive it. Nothing in it may import from the rest.
@@ -18,5 +28,12 @@ src/fxtreplay/trading/     no Qt, no files, no charts, no other fxt- package
 - Without ticks, assume the worse outcome and set `ambiguous`. Never guess silently.
 - `tests/test_against_ticks.py` compares thousands of random trades with a separate tick-by-tick
   simulation. Run it for any change to the fill rules, and don't loosen it to make a change pass.
-- Times are UTC milliseconds (fxt-charts' clock is in seconds). Sizes are whole units.
+- The engine's times are UTC milliseconds; the feed, sources and `SessionSpec` use seconds. Sizes are whole units.
+- Move the clock only through `session.feed`; the engine and the file follow it. Trade only inside
+  `with session.trading(symbol)`, which gets the prices ready and saves.
+- Before going back, ask the user if `session.undone_by(clock)` isn't empty (`feed.previous(tf)` tells where
+  `step_back` will go).
+- Only traded symbols, and the pairs that convert their money, get every bar. Moving a year with three open
+  trades takes about 10 s, so a screen should cut long moves into pieces and show progress.
+- A change to the tables in `file.py` needs a higher `SCHEMA` and code that upgrades older files.
 - 4-space indentation.
