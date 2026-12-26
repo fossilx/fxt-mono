@@ -47,6 +47,8 @@ class ShellApp:
     `sections`    settings models, shown in the settings dialog and saved for you
     `web_engine`  set True if the content uses a WebEngineView (needs the full `pyside6` package)
 
+    `qml_paths`   folders holding other libraries' QML modules, so the content can import them
+
     Bridges need a running QGuiApplication, so add them after constructing the ShellApp:
 
         shell = ShellApp(info, content=...)
@@ -55,12 +57,13 @@ class ShellApp:
     """
 
     def __init__(self, info: AppInfo, content: Path, *, sections: Sequence[SettingsSection] = (),
-                 web_engine: bool = False, argv: Sequence[str] | None = None):
+                 web_engine: bool = False, qml_paths: Sequence[Path] = (), argv: Sequence[str] | None = None):
         clash = [s.id for s in sections if s.id in BUILTIN_IDS or s.id == "about"]
         if clash:
             raise ValueError(f"settings section id already used by the shell: {', '.join(clash)}")
         self.info = info
         self.content = Path(content).resolve()
+        self.qml_paths = [Path(p).resolve() for p in qml_paths]
         self.engine: QQmlApplicationEngine | None = None
         self._exposed: dict[str, Any] = {}
         self._on_quit: list[Callable[[], None]] = []
@@ -70,11 +73,12 @@ class ShellApp:
         # Menus are drawn by the app so they follow its theme (and fit in the title bar).
         QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeMenuBar)
         QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeMenuWindows)
-        if web_engine:
+        running = QGuiApplication.instance()                   # a second ShellApp in one process (tests)
+        if web_engine and running is None:
             from PySide6.QtWebEngineQuick import QtWebEngineQuick
             QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
             QtWebEngineQuick.initialize()
-        self.qt = QGuiApplication(list(sys.argv if argv is None else argv))
+        self.qt = running or QGuiApplication(list(sys.argv if argv is None else argv))
         self.qt.setApplicationName(info.id)
         self.qt.setApplicationDisplayName(info.name)
         self.qt.setOrganizationName(info.id)
@@ -137,6 +141,8 @@ class ShellApp:
 
         self.engine = QQmlApplicationEngine()
         self.engine.addImportPath(str(QML_DIR))              # `import FxtShell`
+        for path in self.qml_paths:
+            self.engine.addImportPath(str(path))
         ctx = self.engine.rootContext()
         for name, value in {
             "theme": self.theme, "platform": self.platform, "app": self.app, "prefs": self.prefs,

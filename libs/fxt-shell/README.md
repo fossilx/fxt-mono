@@ -53,6 +53,16 @@ Item {
 }
 ```
 
+## QML from other libraries
+
+Pass the folder that holds the library's QML module, and import it as usual:
+
+```python
+from fxtcharts.qt import QML_DIR
+
+shell = ShellApp(info, content=..., qml_paths=[QML_DIR], web_engine=True)    # QML: import FxtCharts
+```
+
 ## Application menu
 
 Optional: an app gets one by adding `appMenu` to its root item. It sits in the title bar, or in a row
