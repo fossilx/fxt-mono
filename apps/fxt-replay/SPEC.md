@@ -10,6 +10,8 @@ Built on `fxt-shell` (window), `fxt-charts` (charts) and, for one of its data so
 | source | a configured place bars come from, e.g. "my lake, Dukascopy, forex" |
 | trading source | the one source of a session that sets its clock and that trades fill on |
 | reference source | any other source in a session; its symbols can be charted, not traded |
+| market | a kind of thing to trade, with its own rules for sizes, distances and margin: forex, metals |
+| broker | a source that says what can be traded and on which terms; it may have no prices of its own |
 | session | one practice run: its sources, a time range, an account, charts, trades and notes |
 | now | the session's clock; nothing later than it is ever shown or used |
 | order | a request to enter: market, limit or stop |
@@ -18,16 +20,21 @@ Built on `fxt-shell` (window), `fxt-charts` (charts) and, for one of its data so
 
 ## 2. Sessions
 
-**Creating one** asks for: name, slug (filled in from the name, editable), trading source,
-`replay-start`, `replay-end`, reference symbols from any source, chart grid (rows x columns, up to 4 x 4), a symbol and timeframe per chart, and the
-account. The source supplies the choices: symbols, years, timeframes.
+**Creating one** asks, in four parts, for: name and slug (filled in from the name, editable); what to trade,
+which is the trading source, `replay-start`, `replay-end`, how much history, and the symbols (none chosen means
+all, or for a source that downloads, those on the charts); the chart grid (rows x columns, up to 4 x 4) with a
+symbol and timeframe per chart; and the account. The source supplies the choices: symbols, years, timeframes.
+A broker without prices also asks which source to take them from.
 
 - The charts also show history from before `replay-start`, so indicators have something to work with.
 - The end can be moved later. Reaching it pauses playback; open trades stay open.
 - Each session is one SQLite file, `<slug>.fxr`, saved as you go. It remembers the clock, chart
   layout, indicators and drawings. It stores a copy of its sources' settings, and opening it reports a
   source that is missing or changed.
-- Reference symbols can be changed later. Without a reference source a session still opens, with those
+- The charts' own symbol search lists the symbols of every source, under the names the user gave them.
+  Choosing one that the session doesn't have yet adds it, and it stays. One of the trading source can then be
+  traded too, if it is of a kind that can.
+- Reference symbols can also be changed from the menu. Without a reference source a session still opens, with those
   charts empty; without its trading source it doesn't.
 - No address bar for now. The slug is there so notes can use links like `fxt://my-session/trade/12` later.
 
@@ -36,11 +43,14 @@ account. The source supplies the choices: symbols, years, timeframes.
 - Charts, trades and saved layouts name a symbol with its source, `lake:EURUSD`, so the same symbol can
   come from several.
 - Each symbol has its own finest resolution, which sets its lowest timeframe; the trading source's sets
-  the smallest step. Each also says if it can be traded. For now that is only true of currency pairs.
+  the smallest step. Each also says if it can be traded, and in which market. For now
+  that is only true of currency pairs and of gold, silver, platinum and palladium.
 - A bar shows once it is over: a source with daily bars shows a day at 00:00 UTC of the next.
 - A source may give ticks too.
+- What a source can be used for depends on what it offers: bars for charts, bids and asks to trade at, ticks.
 - **Downloads.** A source can fetch its prices from elsewhere. That happens when a session is created or
-  opened, with the progress at the top of the window, and never during a replay. Only the symbols chosen
+  opened, with the progress at the top of the window, or when a chart asks for a new symbol. That chart then
+  waits while the replay goes on. If the source can't, the chart stays empty and the messages say why. Only the symbols chosen
   for the session are fetched, plus the pairs that convert their money. They are kept in a cache folder
   that sessions share. A download can be stopped and goes on where it was.
 - Charts always use bars. Ticks are read only for the few minutes where they decide a fill.
@@ -54,6 +64,10 @@ account. The source supplies the choices: symbols, years, timeframes.
 
 **Entries.** Market, limit and stop. Size in lots, units or % risk (which needs a stop). Optional stop
 loss, take profit and trailing stop. Size is stored in units.
+
+**Metals.** A unit is a troy ounce and a lot 100 of them, 5,000 for silver, unless the broker says otherwise.
+Distances are shown in the money of the price: people call both 0.10 and 0.01 a pip of gold. Margin is the value
+of the metal divided by the leverage.
 
 **Changes.** On a pending order: price, size, stop, target, cancel. On a trade: stop, target, trailing
 distance, partial close, full close. A trade's entry price and symbol can't change, and adding to a
@@ -110,7 +124,7 @@ undone is kept in the session file and can be viewed, but no longer counts.
 
 - **Session:** source, progress
 - **Account:** the "account now" figures above
-- **New trade:** symbol (follows the selected chart), direction, order type, size, stop, target; shows
+- **New trade:** symbol (follows the selected chart unless one is chosen), direction, order type, size, stop, target; shows
   the risk in money and the risk/reward ratio
 - **Open:** trades with live profit or loss; edit or close all or part from here
 - **Pending orders:** edit or cancel from here; hidden when there are none
@@ -160,7 +174,9 @@ strategy in place of the user, so it must never depend on the interface.
 6. Closed trades, statistics, trade history, tags (done)
 7. Other kinds of plugins: indicators (done), themes, strategies
 
-Trading other things than currency pairs needs contract sizes, and comes after those.
+8. Roles for sources, markets, the message panel, and new symbols while a session is open (done)
+9. A new session form in sections; brokers that have no prices of their own (done)
+10. A second market: gold and other metals (done)
 
 Later: detached chart windows, backtesting, live sources, links in notes.
 
@@ -182,3 +198,5 @@ Later: detached chart windows, backtesting, live sources, links in notes.
 - The app's sources are called fxt:lake, fxt:synthetic and dukascopy-python. A source type can say that its
   prices are "local" or from the "web", which is shown softly behind the name. Sessions show a source's
   current name.
+- Messages to the user are kept in a panel above the status bar (Ctrl+J), part of `fxt-shell`.
+- Prices may be downloaded during a replay, for a symbol that a chart asks for.

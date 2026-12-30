@@ -11,7 +11,7 @@ from fxtcharts import ChartModel, Line
 
 from ..sessions import ReplaySession
 from ..trading import Event, Kind, Reason, Trade, TradingError, closed_stats, r_multiple
-from .text import duration_text, history_text, money, pips, price_text, size_text, symbol_name, time_text
+from .text import distance_text, duration_text, history_text, money, price_text, size_text, symbol_name, time_text
 
 GROUP = "chosen"
 REASONS = {Reason.USER: "closed", Reason.STOP: "stop", Reason.TARGET: "target"}
@@ -27,6 +27,7 @@ class Review(QObject):
     tradeChanged = Signal()                  # its figures: every step while it is open
     historyChanged = Signal()                # its events, notes and tags
     message = Signal(str)
+    problem = Signal(str)
 
     def __init__(self, session: ReplaySession, charts: ChartModel, parent: QObject):
         super().__init__(parent)
@@ -129,7 +130,7 @@ class Review(QObject):
         end = self._session.engine.now if t.is_open else t.closes[-1].at
         lines = []
         if not t.is_open:
-            lines.append(Line("entry", t.price, f"{t.side.capitalize()} {size_text(t.units)}", start=t.at // 1000,
+            lines.append(Line("entry", t.price, f"{t.side.capitalize()} {size_text(self._session, t.symbol, t.units)}", start=t.at // 1000,
                               end=end // 1000))
         for name, color in (("stop", "@negative"), ("target", "@positive")):
             values: list[tuple[int, float | None]] = []
@@ -191,7 +192,7 @@ class Review(QObject):
         for t in reversed(trades):
             r = r_multiple(t, stops[t.id])
             out.append({"id": t.id, "symbol": symbol_name(t.symbol), "side": t.side.value, "at": time_text(t.closes[-1].at),
-                        "size": size_text(t.units), "reason": REASONS[t.closes[-1].reason], "tags": ", ".join(t.tags),
+                        "size": size_text(self._session, t.symbol, t.units), "reason": REASONS[t.closes[-1].reason], "tags": ", ".join(t.tags),
                         "r": "" if r is None else f"{r:+.2f} R",
                         "profit": money(t.realized, signed=True), "sign": (t.realized > 0) - (t.realized < 0)})
         return out
@@ -245,7 +246,7 @@ class Review(QObject):
             exit_price = sum(c.price * c.units for c in t.closes) / closed
             rows += [("Closed", time_text(t.closes[-1].at)),
                      ("Average exit" if len(t.closes) > 1 else "Exit", price_text(info, exit_price)),
-                     ("Distance", pips(self._session, t.symbol, (exit_price - t.price) * t.side.sign)),
+                     ("Distance", distance_text(self._session, t.symbol, (exit_price - t.price) * t.side.sign)),
                      ("Held for", duration_text(t.closes[-1].at - t.at))]
             if (r := r_multiple(t, first_stop)) is not None:
                 rows.append(("Result / first risk", f"{r:+.2f} R"))
@@ -253,7 +254,7 @@ class Review(QObject):
             rows.append(("First stop", price_text(info, first_stop)))
         if commission := t.commission + sum(c.commission for c in t.closes):
             rows.append(("Commission", money(commission)))
-        return {"id": t.id, "symbol": symbol_name(t.symbol), "side": t.side.value, "size": size_text(t.units),
+        return {"id": t.id, "symbol": symbol_name(t.symbol), "side": t.side.value, "size": size_text(self._session, t.symbol, t.units),
                 "open": t.is_open, "ambiguous": t.ambiguous, "profit": money(profit, signed=True),
                 "sign": (profit > 0) - (profit < 0), "rows": [{"label": a, "value": b} for a, b in rows]}
 
@@ -291,7 +292,7 @@ class Review(QObject):
             with self._session.trading() as engine:
                 action(engine)
         except TradingError as exc:
-            self.message.emit(str(exc))
+            self.problem.emit(str(exc))
 
     @Slot(int, str)
     def setNote(self, seq: int, note: str) -> None:

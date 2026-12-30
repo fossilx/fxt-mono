@@ -7,15 +7,15 @@ could do the same.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict
 from typing import Any
 
 import numpy as np
 
 from . import indicators
-from .core.bars import normalize_timeframe
-from .core.feed import Feed
+from .core.bars import TIMEFRAMES, normalize_timeframe
+from .core.feed import Feed, timeframes_for
 from .core.source import Instrument
 from .indicators.base import warmup
 from .layout import ChartSpec, StartLayout
@@ -42,6 +42,7 @@ class ChartService:
         self.start = self._usable(start or StartLayout())
         self.marks: dict[str, MarkGroup] = {}
         self.watched: set[tuple[str, str]] = set()          # (symbol, timeframe) on screen
+        self.offered: dict[str, Instrument] = {}            # what the feed doesn't have, but the app may get
         self._methods: dict[str, Callable[..., Any]] = {
             "hello": self.hello, "bars": self.bars, "watch": self.watch, "indicator": self.indicator,
             "count": self.count,
@@ -70,7 +71,8 @@ class ChartService:
         return {
             "source": self.feed.name,
             "symbols": [self._symbol(i) for i in self.feed.instruments.values()],
-            "timeframes": self.feed.timeframes,
+            "offered": self.offer(self.offered.values())["symbols"],
+            "timeframes": self._timeframes(),
             "indicators": indicators.catalog(),
             "layout": self.layout,
             "start": asdict(self.start),
@@ -78,10 +80,20 @@ class ChartService:
         }
 
     def _symbol(self, i: Instrument) -> dict[str, Any]:
-        tfs = self.feed.timeframes_of(i.id)
-        return {"id": i.id, "ticker": i.symbol, "source": i.source, "description": i.description, "type": i.kind,
+        tfs = timeframes_for(i.resolution)
+        return {"id": i.id, "ticker": i.symbol, "source": i.source, "name": i.source_name or i.source, "description": i.description, "type": i.kind,
                 "pip": i.pip, "tick": 10 ** -i.digits, "digits": i.digits, "timezone": i.timezone, "hours": i.hours,
                 "timeframes": tfs, "usual": _usual(tfs)}
+
+    def offer(self, instruments: Iterable[Instrument]) -> dict[str, Any]:
+        """Symbols that can be chosen although the feed doesn't have them yet."""
+        self.offered = {i.id: i for i in instruments if i.id not in self.feed.instruments and timeframes_for(i.resolution)}
+        return {"symbols": [self._symbol(i) for i in self.offered.values()], "timeframes": self._timeframes()}
+
+    def _timeframes(self) -> list[str]:
+        """All that any symbol has, from short to long."""
+        used = {tf for r in {i.resolution for i in self.offered.values()} for tf in timeframes_for(r)}
+        return [tf for tf in TIMEFRAMES if tf in used or tf in self.feed.timeframes]
 
     def bars(self, symbol: str, tf: str, start: int | None = None, end: int | None = None,
              limit: int | None = None) -> list[list[float]]:

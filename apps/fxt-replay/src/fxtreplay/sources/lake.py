@@ -18,7 +18,7 @@ from fxtlake.schemas import BAR_OHLC, BAR_TIME, TICK_TIME
 from fxtlake.settings import ENV_VAR, LakeSettings
 
 from ..plugins import Plugin
-from ..trading import Tick
+from ..trading import METALS, Tick, market_of
 from .base import PRICE_SIDE, Prices, PriceSide, QuoteBars, Source, SourceError, SourceType, SymbolInfo
 
 
@@ -68,8 +68,8 @@ class LakeSource(Source):
         return out
 
     def symbols(self) -> list[SymbolInfo]:
-        return [SymbolInfo(s, f"{s[:3]} / {s[3:]}", s[:3], s[3:], 3 if s.endswith("JPY") else 5, tuple(sorted(years)),
-                           get_interval(self._params.interval).seconds, tradable=True)
+        return [SymbolInfo(s, f"{s[:3]} / {s[3:]}", s[:3], s[3:], 3 if s.endswith("JPY") or s[:3] in METALS.lots else 5, tuple(sorted(years)),
+                           get_interval(self._params.interval).seconds, tradable=True, market=market_of(s[:3]))
                 for s, years in sorted(self._bars.items())]
 
     def _read(self, symbol: str, start: int, end: int, columns: list[str]) -> pl.DataFrame:

@@ -45,6 +45,11 @@ class TradeEngine:
         self._rates = Rates(account, self.instruments, self.quotes)
         self._state = State(account.balance, self.events)
 
+    def add(self, instrument: Instrument) -> None:
+        """Another one that can be traded from now on."""
+        self.instruments[instrument.symbol] = instrument
+        self._rates.add(instrument)
+
     # ------------------------------------------------------------------ reading
 
     @property
@@ -101,7 +106,8 @@ class TradeEngine:
         margin = risk = 0.0
         for t in trades:
             i = self.instruments[t.symbol]
-            margin += t.open_units * self._rates.to_account(i.base) / (i.leverage or self.account.leverage)
+            value = i.market.value(i, t.open_units, self.quote(t.symbol).mid, self._rates.to_account)
+            margin += value / (i.leverage or self.account.leverage)
             if t.stop is not None:
                 now = self.quote(t.symbol).to_close(t.side)
                 risk += max(0.0, (now - t.stop) * t.side.sign * t.open_units * self._rates.to_account(i.quote))
@@ -376,10 +382,10 @@ class TradeEngine:
 
     def _new_trade(self, symbol: str, side: Side, units: int, price: float, at: int, stop: Price, target: Price,
                    trail: Price, closing_price: float, **more: Any) -> Trade:
-        self._rates.to_account(self.instruments[symbol].quote)              # refuse what can't be valued
-        self._rates.to_account(self.instruments[symbol].base)
+        for currency in reversed(self.instruments[symbol].currencies):      # refuse what can't be valued
+            self._rates.to_account(currency)
         trade = Trade(self._take_id(), symbol, side, units, price, at, stop, target, trail,
-                      self.account.commission(units), **more)
+                      self.account.commission(self.instruments[symbol], units), **more)
         return replace(trade, stop=self._follow(trade, closing_price)) if trail is not None else trade
 
     def _fill_order(self, order: Order, price: float, spread: float, at: int, ambiguous: bool = False) -> Trade | None:
@@ -393,7 +399,8 @@ class TradeEngine:
 
     def _close(self, trade: Trade, units: int, price: float, reason: Reason, at: int, ambiguous: bool = False,
                note: str = "") -> None:
-        close = Close(at, units, price, reason, self._profit(trade, price, units), self.account.commission(units))
+        close = Close(at, units, price, reason, self._profit(trade, price, units),
+                      self.account.commission(self.instruments[trade.symbol], units))
         self._record(Kind.TRADE_CLOSED, trade=trade.id, new={**asdict(close), "ambiguous": ambiguous}, note=note,
                      time=self.now if reason is Reason.USER else self._time)
 

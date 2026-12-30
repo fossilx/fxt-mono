@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from .model import LOT, Instrument, Quote, Side, Trade, TradingError
+from .model import Instrument, Quote, Side, Trade, TradingError
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,8 +20,13 @@ class AccountSpec:
     # for sources without the pair: value of 1 unit of a currency in the account's currency
     fixed_rates: Mapping[str, float] = field(default_factory=dict)
 
-    def commission(self, units: int) -> float:
-        return self.commission_per_lot * units / LOT
+    def commission(self, instrument: Instrument, units: int) -> float:
+        return self.commission_per_lot * units / instrument.lot_size
+
+
+def _converts(i: Instrument) -> bool:
+    """Whether its price turns one currency into another."""
+    return {i.base, i.quote} == set(i.currencies)
 
 
 class Rates:
@@ -30,7 +35,13 @@ class Rates:
     def __init__(self, spec: AccountSpec, instruments: Mapping[str, Instrument], quotes: Mapping[str, Quote]):
         self.spec = spec
         self.quotes = quotes
-        self._pairs = {(i.base, i.quote): i.symbol for i in instruments.values()}
+        self._pairs: dict[tuple[str, str], str] = {}
+        for i in instruments.values():
+            self.add(i)
+
+    def add(self, instrument: Instrument) -> None:
+        if _converts(instrument):
+            self._pairs[instrument.base, instrument.quote] = instrument.symbol
 
     def _direct(self, a: str, b: str) -> float | None:
         if a == b:
@@ -57,7 +68,7 @@ class Rates:
 
 def conversion_symbols(instruments: Iterable[Instrument], currency: str, home: str) -> list[str] | None:
     """The pairs needed to turn `currency` into `home`, the way Rates does it; None if there is no way."""
-    pairs = {frozenset((i.base, i.quote)): i.symbol for i in instruments}
+    pairs = {frozenset((i.base, i.quote)): i.symbol for i in instruments if _converts(i)}
 
     def direct(a: str, b: str) -> list[str] | None:
         if a == b:
@@ -77,7 +88,7 @@ def conversion_symbols(instruments: Iterable[Instrument], currency: str, home: s
 def missing_rates(instruments: Iterable[Instrument], home: str) -> list[str]:
     """Currencies that can't be converted to `home`: trading them needs a fixed rate."""
     every = list(instruments)
-    return sorted({c for i in every for c in (i.base, i.quote) if conversion_symbols(every, c, home) is None})
+    return sorted({c for i in every for c in i.currencies if conversion_symbols(every, c, home) is None})
 
 
 def profit(trade_side: Side, entry: float, price: float, units: int, rate: float) -> float:

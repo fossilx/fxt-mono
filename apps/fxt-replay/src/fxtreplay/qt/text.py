@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from ..sessions import ReplaySession
 from ..sources import SymbolInfo
-from ..trading import LOT, Event, Kind
+from ..trading import Event, Instrument, Kind
 
 
 def price_text(info: SymbolInfo, price: float | None) -> str:
@@ -21,28 +21,39 @@ def money(value: float, *, signed: bool = False) -> str:
     return ("-" if value < 0 else "+" if signed else "") + text
 
 
-def size_text(units: int) -> str:
+def _instrument(session: ReplaySession, symbol: str) -> Instrument:
+    return session.engine.instruments[symbol]
+
+
+def size_text(session: ReplaySession, symbol: str, units: int) -> str:
     """0.15 lots, or 2,500 units where lots would need more than two decimals."""
-    return f"{units / LOT:g} lots" if units % (LOT // 100) == 0 else f"{units:,} units"
+    i = _instrument(session, symbol)
+    return f"{units:,} {i.market.unit}" if 100 * units % i.lot_size else f"{units / i.lot_size:g} lots"
 
 
-def pips(session: ReplaySession, symbol: str, distance: float) -> str:
-    return f"{distance / session.engine.instruments[symbol].pip:+.1f} pips"
+def distance_text(session: ReplaySession, symbol: str, distance: float) -> str:
+    """"+12.5 pips"."""
+    i = _instrument(session, symbol)
+    return f"{distance / i.pip:+.{i.market.decimals(i)}f} {i.distance_name}"
 
 
-def pips_text(session: ReplaySession, symbol: str, distance: float | None) -> str:
+def distance_value(session: ReplaySession, symbol: str, distance: float | None) -> str:
     """A distance as the user types it, without a sign or unit."""
-    return "" if distance is None else f"{distance / session.engine.instruments[symbol].pip:.1f}".removesuffix(".0")
+    if distance is None:
+        return ""
+    i = _instrument(session, symbol)
+    text = f"{distance / i.pip:.{i.market.decimals(i)}f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-def lots_text(units: int) -> str:
-    return f"{units / LOT:.10g}"
+def lots_text(session: ReplaySession, symbol: str, units: int) -> str:
+    return f"{units / _instrument(session, symbol).lot_size:.10g}"
 
 
-def read_units(text: str) -> int | None:
+def read_units(session: ReplaySession, symbol: str, text: str) -> int | None:
     """A size typed in lots."""
     lots = read_number(text)
-    return None if lots is None or lots <= 0 else round(lots * LOT)
+    return None if lots is None or lots <= 0 else round(lots * _instrument(session, symbol).lot_size)
 
 
 def read_number(text: str) -> float | None:
@@ -62,6 +73,10 @@ def symbol_name(symbol_id: str) -> str:
     return symbol_id.rpartition(":")[2]
 
 
+def _trail_text(session: ReplaySession, symbol: str, distance: float) -> str:
+    return f"{distance_value(session, symbol, distance)} {_instrument(session, symbol).distance_name}"
+
+
 def _changed(session: ReplaySession, symbol: str, new: dict) -> str:
     """"stop to 1.08200, target removed"."""
     if "price" in new:                                   # its stop and target went along
@@ -71,9 +86,9 @@ def _changed(session: ReplaySession, symbol: str, new: dict) -> str:
         if value is None:
             parts.append("trailing off" if name == "trail" else f"{name} removed")
         elif name == "units":
-            parts.append(f"size to {size_text(value)}")
+            parts.append(f"size to {size_text(session, symbol, value)}")
         elif name == "trail":
-            parts.append(f"trailing by {pips_text(session, symbol, value)} pips")
+            parts.append(f"trailing by {_trail_text(session, symbol, value)}")
         else:
             parts.append(f"{name} to {price_text(session.data.symbols[symbol], value)}")
     return ", ".join(parts)
@@ -96,11 +111,11 @@ def _what(session: ReplaySession, symbol: str, event: Event) -> str:
     new = event.new
     match event.kind:
         case Kind.TRADE_OPENED:
-            return f"opened, {size_text(new['units'])}" + (" (its order was filled)" if event.order else "")
+            return f"opened, {size_text(session, symbol, new['units'])}" + (" (its order was filled)" if event.order else "")
         case Kind.TRADE_CLOSED:
             what = {"stop": "closed at its stop", "target": "closed at its target"}.get(new["reason"], "closed")
             units = session.engine.trade(event.trade).units
-            return what + (f", {size_text(new['units'])} of {size_text(units)}" if new["units"] < units else "")
+            return what + (f", {size_text(session, symbol, new['units'])} of {size_text(session, symbol, units)}" if new["units"] < units else "")
         case Kind.TRADE_CHANGED | Kind.ORDER_CHANGED:
             return _changed(session, symbol, new)
         case Kind.TRADE_TRAILED:
@@ -121,12 +136,12 @@ def history_text(session: ReplaySession, symbol: str, event: Event) -> str:
         return "Note"
     what = _what(session, symbol, event)
     if event.kind is Kind.ORDER_PLACED:
-        what = f"{new['side']} {new['type']} order placed, {size_text(new['units'])}"
+        what = f"{new['side']} {new['type']} order placed, {size_text(session, symbol, new['units'])}"
     if event.kind in (Kind.ORDER_PLACED, Kind.TRADE_OPENED):
         what += f" at {price_text(info, new['price'])}"
         what += "".join(f", {k} {price_text(info, new[k])}" for k in ("stop", "target") if new[k] is not None)
         if new["trail"] is not None:
-            what += f", trailing by {pips_text(session, symbol, new['trail'])} pips"
+            what += f", trailing by {_trail_text(session, symbol, new['trail'])}"
     elif event.kind is Kind.TRADE_CLOSED:
         what += f" at {price_text(info, new['price'])}, {money(new['profit'], signed=True)}"
     return what[0].upper() + what[1:]

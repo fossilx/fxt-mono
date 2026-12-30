@@ -9,7 +9,7 @@ import QtWebEngine
 Item {
     id: root
     required property var model
-    signal message(string text)              // errors and notices worth showing the user
+    signal message(string text, string level)    // level: "info" | "warning". errors and notices worth showing the user
     signal crashed()                         // the web view died and is loading again
 
     // The list of keyboard shortcuts (also "?" on a chart), for the app's Help menu. It includes the
@@ -32,7 +32,7 @@ Item {
     Connections {
         target: root.model
         function onPageSaved() { web.reload() }
-        function onFailed(text) { root.message(text) }
+        function onFailed(text) { root.message(text, "warning") }
         function onCursorShapeChanged(css) { cursorArea.cursorShape = root.qtCursor(css) }
     }
 
@@ -62,7 +62,7 @@ Item {
         onRenderProcessTerminated: (status, code) => {
             if (status === WebEngineView.NormalTerminationStatus) return
             root.crashed()
-            root.message("The chart view stopped and was reloaded")
+            root.message("The chart view stopped and was reloaded", "warning")
             Qt.callLater(web.reload)
         }
     }
@@ -70,7 +70,7 @@ Item {
         target: web.profile
         function onDownloadRequested(download) {                         // the camera button's PNG
             download.accept()
-            root.message("Saved to " + download.downloadDirectory)
+            root.message("Saved to " + download.downloadDirectory, "info")
         }
     }
     // Qt doesn't apply a page's mouse cursor in QML, so the page reports it.

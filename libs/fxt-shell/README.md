@@ -87,8 +87,15 @@ property Component appMenu: AppMenuBar {
 ```
 
 `&` marks the letter used with Alt. The shell provides `win.actions.preferences` (Ctrl+,), `theme`,
-`fullScreen` (F11), `about` and `quit` (Ctrl+Q); their shortcuts work even without a menu. The demo
+`messages` (Ctrl+J), `fullScreen` (F11), `about` and `quit` (Ctrl+Q); their shortcuts work even without a menu. The demo
 also shows a nested menu, a check mark and a disabled entry.
+
+## Messages
+
+`win.toast(text)` shows a message for a moment and keeps it in a panel above the status bar. The user opens it
+with Ctrl+J, the button in the status bar, or `win.actions.messages` in a menu. A level, `"warning"` or
+`"error"`, colors it. `messages.add(text)` in QML, or `shell.messages.add(text)` in Python, only adds it to the
+panel.
 
 ## What QML can use
 
@@ -96,7 +103,8 @@ also shows a nested menu, a check mark and a disabled entry.
 |------------|----------------------------------------------------------------------------------|
 | `theme`    | `theme.c.<color>`, `theme.chart.<color>`, `theme.radius.*`, `theme.fonts.*`      |
 | `prefs`    | `prefs.values.<section>.<key>`: your settings, kept up to date                   |
-| `win`      | `win.toast(text)`, `win.openSettings(section)`, `win.actions.*`                  |
+| `messages` | `messages.add(text, level)`, and what the panel needs                             |
+| `win`      | `win.toast(text, level)`, `win.openSettings(section)`, `win.actions.*`                  |
 | `platform` | OS and desktop decisions; components never test the OS themselves                |
 | `app`      | name, version, restart                                                           |
 

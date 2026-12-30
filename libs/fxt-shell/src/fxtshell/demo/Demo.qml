@@ -44,6 +44,7 @@ Item {
             }
             AppMenuSeparator {}
             AppMenuItem { action: win.actions.theme }
+            AppMenuItem { action: win.actions.messages }
             AppMenuItem { action: win.actions.fullScreen }
         }
         AppMenu {

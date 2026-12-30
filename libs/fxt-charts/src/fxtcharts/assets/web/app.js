@@ -10,12 +10,21 @@
     // Python names an instrument "lake:EURUSD", or "EURUSD" without a source. The library wants a data
     // provider for each source, whose name can't have dashes. A name the library uses may lack the source.
     const providerOf = s => (s.source || "fxt").replaceAll("-", "_");
-    const known = new Map(), byId = new Map(hello.symbols.map(s => [s.id, s]));
-    for (const s of hello.symbols) {
-        known.set((providerOf(s) + ":" + s.ticker).toLowerCase(), s.id);
+    const known = new Map(), byId = new Map();
+    const labels = {};                                           // provider -> what the user calls the source
+    const here = new Set(hello.symbols.map(s => s.id));          // what Python has bars of; the rest is on offer
+    function learn(symbols) {
+        for (const s of symbols) {
+            byId.set(s.id, s);
+            labels[providerOf(s)] = s.name || "";
+            known.set((providerOf(s) + ":" + s.ticker).toLowerCase(), s.id);
+        }
+    }
+    learn(hello.symbols);
+    learn(hello.offered);
+    for (const s of hello.symbols)
         for (const old of [s.ticker, "fxt:" + s.ticker])         // also in layouts saved without sources
             if (!known.has(old.toLowerCase())) known.set(old.toLowerCase(), s.id);
-    }
     host.idOf = symbol => known.get(symbol.toLowerCase()) ?? symbol;
     host.digits = id => byId.get(id)?.digits ?? 5;
     const nameOf = id => { const s = byId.get(id); return s && s.source ? providerOf(s) + ":" + s.ticker : s ? s.ticker : id; };
@@ -47,11 +56,28 @@
     const listeners = new Map();                                 // "lake:EURUSD|60" -> Set of callbacks
     const newest = new Map();                                    // "lake:EURUSD|60" -> time of the last bar handed out
     function watchChanged() {
-        return host.request("watch", { series: [...listeners.keys()].map(k => k.split("|")) });
+        return host.request("watch", { series: [...listeners.keys()].map(k => k.split("|")).filter(([s]) => here.has(s)) });
     }
-    const provider = (name, symbols) => ({
-        info: () => ({ name, displayName: name, supportedTimeframes: hello.timeframes, capabilities: {} }),
-        listSymbols: async () => symbols.map(s => ({ ticker: s.ticker, description: s.description, type: s.type })),
+    const waiting = new Map();                                   // symbol -> { promise, resolve, reject }
+    function want(symbol) {                                      // the app may have to download it first
+        if (here.has(symbol)) return Promise.resolve();
+        if (!waiting.has(symbol)) {
+            const w = {};
+            w.promise = new Promise((resolve, reject) => Object.assign(w, { resolve, reject }));
+            waiting.set(symbol, w);
+            host.call("want", symbol);
+        }
+        return waiting.get(symbol).promise;
+    }
+    host.on("supply", ({ symbol, problem }) => {
+        const w = waiting.get(symbol);
+        waiting.delete(symbol);
+        if (!problem) here.add(symbol);
+        if (w) problem ? w.reject(new Error(problem)) : w.resolve();
+    });
+    const provider = name => ({
+        info: () => ({ name, displayName: labels[name], supportedTimeframes: hello.timeframes, capabilities: {} }),
+        listSymbols: async () => symbolRows().filter(r => r.provider === name).map(({ provider, ...row }) => row),
         async getSymbolInfo(ticker) {
             const s = byId.get(host.idOf(name + ":" + ticker));
             return s && { ticker, description: s.description, type: s.type, timezone: s.timezone,
@@ -64,6 +90,9 @@
                 throw Object.assign(new Error(`${ticker} has no ${tf} bars`), {
                     name: "DataUnavailableError", reason: "timeframe", symbol: ticker, timeframe: tf,
                     finest: s.timeframes[0], default: s.usual });
+            await want(symbol).catch(problem => {
+                throw Object.assign(problem, { name: "DataUnavailableError", reason: "range", symbol: ticker, timeframe: tf });
+            });
             const rows = await host.request("bars", { symbol, tf, start: range.from ?? null,
                                                       end: range.to ?? null, limit: range.limit ?? null });
             const key = keyOf(symbol, tf);
@@ -76,8 +105,8 @@
             if (!listeners.has(key)) listeners.set(key, new Set());
             listeners.get(key).add(onBar);
             // The clock may have moved between loading the history and this call: catch up.
-            watchChanged().then(() => host.request("bars", { symbol, tf, start: newest.get(key) ?? null, limit: 5000 }))
-                .then(rows => { if (listeners.get(key)?.has(onBar)) rows.forEach(r => onBar(toBar(r))); });
+            want(symbol).then(watchChanged).then(() => host.request("bars", { symbol, tf, start: newest.get(key) ?? null, limit: 5000 }))
+                .then(rows => { if (listeners.get(key)?.has(onBar)) rows.forEach(r => onBar(toBar(r))); }, () => {});
             return () => {
                 const set = listeners.get(key);
                 if (!set || !set.delete(onBar)) return;
@@ -85,8 +114,20 @@
             };
         },
     });
-    const sources = {};
-    for (const s of hello.symbols) (sources[providerOf(s)] ??= []).push(s);
+    let rows = null;
+    const symbolRows = () => rows ??= [...byId.values()].map(s =>
+        ({ ticker: s.ticker, description: s.description, type: s.type, provider: providerOf(s) }));
+
+    // The library shows a provider's name in capitals. Show what the user calls the source instead.
+    const badges = document.head.appendChild(document.createElement("style"));
+    function showLabels() {
+        badges.textContent = Object.entries(labels).filter(([, label]) => label).map(([name, label]) => {
+            const badge = `:is(.vela-sp-badge, .vela-cp-badge)[data-p="${name}"]`;
+            return `${badge} { font-size: 0; letter-spacing: 0; text-transform: none; }
+                    ${badge}::after { content: ${JSON.stringify(label)}; font-size: 11px; font-weight: 500; }`;
+        }).join("\n");
+    }
+    showLabels();
 
     // ---- look: follow the shell's theme
     const chartTheme = t => ({
@@ -126,7 +167,8 @@
 
     // ---- the workspace
     // Layouts always name the source, so a chart can't turn into another one that has the same symbol.
-    // `missing` is for charts of an instrument that the feed no longer has.
+    // `missing` is for charts of an instrument that the feed doesn't have (any more). One that is only on offer
+    // counts as missing: a layout must not start a download.
     const absent = [];                                           // indicators that are gone, with the settings the library drops
     function opened(layout, missing) {
         try {
@@ -151,7 +193,7 @@
     function named(state, missing) {
         for (const c of state.charts) {
             const id = host.idOf(c.symbol);
-            c.symbol = byId.has(id) || !missing ? nameOf(id) : missing;
+            c.symbol = here.has(id) || !missing ? nameOf(id) : missing;
             c.bars = MOST;                                       // older layouts had less
         }
         return JSON.stringify(state);
@@ -171,7 +213,8 @@
     }
     function follow(cell) {
         marks.attach(cell.chart);
-        cell.chart.on("market:changed", () => setTimeout(reportActive, 0));
+        for (const event of ["load:start", "market:changed"])     // a download may lie between the two
+            cell.chart.on(event, () => setTimeout(reportActive, 0));
     }
 
     function open() {
@@ -185,8 +228,7 @@
             bars: MOST,
             history: { mode: "paged", pageBars: PAGE },
             cells: Object.fromEntries(start.map((c, i) => [names[i], c])),
-            providers: Object.fromEntries(Object.entries(sources).map(([name, symbols]) =>
-                [name, () => provider(name, symbols)])),
+            providers: Object.fromEntries(Object.keys(labels).map(name => [name, () => provider(name)])),
             timeframes: hello.timeframes,
             theme: chartTheme(host.theme),
             sync: { crosshair: true },
@@ -199,6 +241,8 @@
             persist: "fxt-charts",
             storage,
         });
+        for (const picker of [ws.symbolPicker, ws.comparePicker]) picker?.setSource(symbolRows);
+        ws.feed.displayPrefix = symbol => labels[providerOf(byId.get(host.idOf(symbol)) ?? {})] || null;
         if (first) charts.forEach((c, i) => c.indicators.forEach(ind =>
             ws.cell(names[i]).chart.addNativeIndicator("fxt." + ind.id, { inputs: ind.params })));
         ws.cells().forEach(follow);
@@ -237,6 +281,14 @@
     });
     host.on("reload", () => { reopen(); afterPaint(() => host.call("drawn")); });
     host.on("marks", marks.set);
+    host.on("offer", ({ symbols, timeframes }) => {
+        hello.timeframes = timeframes;                           // the menu has new ones the next time it is built
+        const before = new Set(Object.keys(labels));
+        learn(symbols);
+        rows = null;
+        showLabels();
+        for (const name of Object.keys(labels)) if (!before.has(name)) ws.feed.registerProvider(name, provider(name));
+    });
 
     // ---- scrolling to a stretch of time, and back
     const barTime = tf => 60000 * (Number(tf) || { D: 1440, W: 10080, M: 43200 }[tf.slice(-1)]);

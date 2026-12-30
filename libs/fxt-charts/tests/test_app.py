@@ -192,3 +192,47 @@ def test_a_monthly_chart(app):
     assert_matches_python(app)
     newest = next(h["bars"][-1][0] for h in app.js(HELD) if h["tf"] in ("1M", "M"))
     assert newest == 1738368000000                                  # 1 February 2025
+
+
+def test_offered_symbols(app, monkeypatch):
+    """Symbols the feed doesn't have can be chosen, and the app gets them or says why not."""
+    from fxtcharts import Instrument
+
+    made = app.feed.source
+    extra = Instrument("SPX", "An index", 2, "index", source="web-data", source_name="Yahoo: my stocks", resolution=86_400)
+    other = Instrument("EURUSD", "Another euro", 5, source="web-data", source_name="Yahoo: my stocks")
+    asked, before = [], app.js("[fxtWorkspace.cell('c1').symbol, fxtWorkspace.cell('c1').timeframe]")
+    app.js("(fxtWorkspace.cell('c1').setTimeframe('60'), 0)")
+    app.settle()
+    app.charts.wanted.connect(asked.append)
+    app.charts.offer([extra, other])
+    app.until(lambda: app.js("fxtWorkspace.feed.symbols().length") > 4, what="the offer")
+
+    app.js("(fxtWorkspace.symbolPicker.open(), 0)")
+    app.wait(400)
+    badges = app.js("[...document.querySelectorAll('.vela-sp-row')].map(r => [r.dataset.ticker, getComputedStyle(r.querySelector('.vela-sp-badge') || r, '::after').content])")
+    assert len(badges) == len(app.feed.instruments) + 2 and [b for b in badges if "Yahoo" in b[1]] == [["SPX", '"Yahoo: my stocks"'], ["EURUSD", '"Yahoo: my stocks"']]
+    app.js("([...document.querySelectorAll('.vela-sp-row')].find(r => r.dataset.ticker === 'SPX').click(), 0)")
+    app.until(lambda: asked == ["web-data:SPX"], what="the page asks")
+    app.until(lambda: app.charts.activeSymbol == "web-data:SPX", what="the active chart")
+    moved = app.feed.step("60")                                   # the others go on meanwhile
+    app.settle()
+    assert app.feed.cursor == moved and app.js("fxtWorkspace.cell('c1').chart.bars?.length ?? 0") == 0
+
+    bars, instruments = made.bars, made.instruments
+    monkeypatch.setattr(made, "instruments", lambda: [*instruments(), extra])
+    monkeypatch.setattr(made, "bars", lambda id: bars("USDJPY" if id == extra.id else id))
+    app.feed.refresh()
+    app.charts.supply(extra.id)
+    app.until(lambda: extra.id in {s for s, _ in app.charts.service.watched}, what="bars")
+    assert app.js("fxtWorkspace.cell('c1').timeframe") == "D"      # it has no hours
+    assert app.js("fxtWorkspace.feed.displayPrefix('web_data:SPX')") == "Yahoo: my stocks"
+
+    app.js("(fxtWorkspace.cell('c1').setSymbol('web_data:EURUSD'), 0)")
+    app.until(lambda: len(asked) == 2)
+    app.charts.supply("web-data:EURUSD", "They want money for it.")
+    app.wait(200)
+    assert "web-data:EURUSD" not in {s for s, _ in app.charts.service.watched}
+    app.js(f"(fxtWorkspace.cell('c1').setSymbol('fxt:{before[0]}'), fxtWorkspace.cell('c1').setTimeframe('{before[1]}'), 0)")
+    drawn(app)
+    assert_matches_python(app)

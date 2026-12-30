@@ -15,9 +15,9 @@ from fxtcharts import ReplayFeed
 
 from ..sources import Source, SourceError
 from ..trading import Event, Tick, TradeEngine, TradingError, conversion_symbols, missing_rates
-from .data import SessionData
+from .data import Addition, SessionData
 from .file import SessionFile
-from .spec import SessionSpec
+from .spec import SessionSpec, SourceUse, symbol_id
 
 
 class ReplaySession:
@@ -59,6 +59,27 @@ class ReplaySession:
         """Call `listener` when trades or their prices may have changed."""
         self._listeners.append(listener)
 
+    def add(self, new: Addition) -> None:
+        """More symbols, which the session keeps. The feed has them right away, up to its own time."""
+        self.data.add(new)
+        names, spec = [info.symbol for info, _ in new.symbols], self.spec
+        if new.source.id == spec.trading.source.id:
+            use = spec.trading
+            if use.symbols is not None:
+                use = use.model_copy(update={"symbols": list(dict.fromkeys([*use.symbols, *names]))})
+            spec = spec.model_copy(update={"trading": use})
+        else:
+            uses = {use.source.id: use for use in spec.references}
+            old = uses.get(new.source.id) or SourceUse(source=new.source, symbols=[])
+            uses[new.source.id] = old.model_copy(update={"symbols": list(dict.fromkeys([*(old.symbols or ()), *names]))})
+            spec = spec.model_copy(update={"references": [*uses.values()]})
+        self.spec = spec
+        self.file.save_spec(spec)
+        for info, _ in new.symbols:
+            if (id := symbol_id(new.source.id, info.symbol)) in self.data.tradable:
+                self.engine.add(info.instrument(id))
+        self.feed.refresh()
+
     # ------------------------------------------------------------------ trading
 
     @contextmanager
@@ -80,9 +101,9 @@ class ReplaySession:
         self.engine.quotes.update(self._quotes(missing, self.feed.cursor))
 
     def _needed(self, symbol: str) -> set[str]:
-        info, home = self.data.symbols[symbol], self.spec.account.currency
+        home = self.spec.account.currency
         every = self.engine.instruments.values()
-        return {symbol}.union(*(conversion_symbols(every, c, home) or () for c in (info.base, info.quote)))
+        return {symbol}.union(*(conversion_symbols(every, c, home) or () for c in self.engine.instruments[symbol].currencies))
 
     def _quotes(self, symbols: set[str], clock: int) -> dict:
         return {s: q for s in symbols if (q := self.data.quote(s, clock))}

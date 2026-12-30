@@ -6,13 +6,14 @@ Symbols go by their id here, "lake:EURUSD": the short name of the source and the
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 import numpy as np
 
 from fxtcharts import Bars
 from fxtcharts import Instrument as ChartInstrument
 
-from ..sources import QuoteBars, Source, SourceError, SymbolInfo, Wanted
+from ..sources import ChartData, QuoteBars, Source, SourceConfig, SourceError, SymbolInfo, TickData, TradePrices, Wanted
 from ..trading import Instrument, PriceBar, Quote, Range, Tick
 from .spec import SessionSpec, symbol_id
 
@@ -33,13 +34,39 @@ def wanted(spec: SessionSpec) -> dict[str, list[Wanted]]:
             for use in spec.uses if use.symbols is not None}
 
 
+@dataclass(frozen=True, slots=True)
+class Addition:
+    """Symbols of one source, with their bars, that join a session that is open."""
+
+    source: SourceConfig
+    opened: Source
+    symbols: list[tuple[SymbolInfo, Bars]]
+    tradable: bool                    # or only for reference
+
+
+def read_candles(source: Source, info: SymbolInfo, start: int, end: int, first: int) -> Bars:
+    """From `first` to `end`; raises SourceError if there are none after `start`."""
+    if not isinstance(source, ChartData):
+        raise SourceError(f"{source.name} has no prices for charts.")
+    bars = source.candles(info.symbol, first, end - info.resolution + 1)
+    if not len(bars) or bars.time[-1] < start:
+        raise SourceError(f"{source.name} has no {info.symbol} prices for this session's dates.")
+    return bars
+
+
+def chart_instrument(source_name: str, id: str, s: SymbolInfo) -> ChartInstrument:
+    return ChartInstrument(s.symbol, s.description, s.digits, s.kind, id.partition(":")[0], source_name, s.resolution,
+                           s.timezone, s.hours)
+
+
 class SessionData:
     """The BarSource for the charts' feed, and the bids and asks for the trade engine."""
 
     def __init__(self, spec: SessionSpec, sources: Mapping[str, Source]):
         """`sources` by id. Without its trading source a session can't open; a reference may be missing."""
         self.name = spec.name
-        self.sources = sources
+        self.sources = dict(sources)
+        self._names = {use.source.id: use.source.name for use in spec.uses}
         self.problems: list[str] = []                       # with references; the session does without them
         self._start, self._end = spec.start, spec.end
         self._from = range_of(spec)[0]
@@ -55,7 +82,8 @@ class SessionData:
         trading_name = spec.trading.source.name
         if missing := [s.partition(":")[2] for s in charts if s.startswith(f"{self._trading}:") and s not in found]:
             raise SourceError(f"{trading_name} has no {', '.join(missing)} for this session's dates.")
-        tradable = {id for id, s in found.items() if s.tradable and id.startswith(f"{self._trading}:")}
+        tradable = {id for id, s in found.items() if s.tradable and id.startswith(f"{self._trading}:")
+                    and isinstance(sources[self._trading], TradePrices)}
         if not tradable:
             raise SourceError(f"{trading_name} has nothing to trade for this session's dates.")
         # The first symbol's bars tell the feed when the market is open, so let it be one that is used.
@@ -84,11 +112,21 @@ class SessionData:
         source_id, _, symbol = id.partition(":")
         return self.sources.get(source_id), symbol
 
+    def add(self, new: Addition) -> None:
+        source_id = new.source.id
+        self.sources[source_id] = new.opened
+        self._names[source_id] = new.source.name
+        for info, bars in new.symbols:
+            id = symbol_id(source_id, info.symbol)
+            self.symbols[id] = info
+            self._candles[id] = bars
+            if new.tradable and info.tradable:
+                self.tradable |= {id}
+
     # ---- for the charts
 
     def instruments(self) -> list[ChartInstrument]:
-        return [ChartInstrument(s.symbol, s.description, s.digits, s.kind, id.partition(":")[0], s.resolution,
-                                s.timezone, s.hours) for id, s in self.symbols.items()]
+        return [chart_instrument(self._names[id.partition(":")[0]], id, s) for id, s in self.symbols.items()]
 
     def bars(self, id: str) -> Bars:
         if id not in self._candles:
@@ -100,10 +138,7 @@ class SessionData:
         try:
             if source is None:
                 return _NOTHING
-            bars = source.candles(symbol, self._from, self._end - self.symbols[id].resolution + 1)
-            if not len(bars) or bars.time[-1] < self._start:
-                raise SourceError(f"{source.name} has no {symbol} prices for this session's dates.")
-            return bars
+            return read_candles(source, self.symbols[id], self._start, self._end, self._from)
         except SourceError as exc:
             if id in self.tradable:
                 raise
@@ -113,7 +148,7 @@ class SessionData:
     # ---- for the trade engine
 
     def trading_instruments(self) -> list[Instrument]:
-        return [Instrument(id, s.base, s.quote, s.digits) for id, s in self.symbols.items() if id in self.tradable]
+        return [s.instrument(id) for id, s in self.symbols.items() if id in self.tradable]
 
     def _load(self, id: str) -> QuoteBars:
         if id not in self._quotes:
@@ -143,7 +178,7 @@ class SessionData:
 
     def ticks(self, id: str, start: int, end: int) -> Sequence[Tick] | None:
         source, symbol = self._split(id)
-        return source.ticks(symbol, start, end)
+        return source.ticks(symbol, start, end) if isinstance(source, TickData) else None
 
 
 def _year(seconds: int) -> int:

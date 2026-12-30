@@ -1,4 +1,4 @@
-"""What the trade engine works with. Times are UTC milliseconds; sizes are units of the base currency."""
+"""What the trade engine works with. Times are UTC milliseconds; sizes are units of the base (euros, ounces)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
 
-LOT = 100_000
+from .markets import FOREX, Market
 
 
 class Side(StrEnum):
@@ -42,10 +42,12 @@ class TradingError(ValueError):
 @dataclass(frozen=True, slots=True)
 class Instrument:
     symbol: str                       # its id, unique in the engine; it may name the source too, "lake:EURUSD"
-    base: str                         # EUR in EURUSD
-    quote: str                        # USD in EURUSD
+    base: str                         # what is bought: EUR in EURUSD
+    quote: str                        # the currency of its price: USD in EURUSD
     digits: int = 5                   # decimals in a price
     leverage: float | None = None     # None: the account's
+    market: Market = FOREX
+    lot: int | None = None            # units in a lot; None: the market's
 
     @property
     def name(self) -> str:
@@ -53,7 +55,20 @@ class Instrument:
 
     @property
     def pip(self) -> float:
-        return 0.01 if self.digits <= 3 else 0.0001
+        """The step that distances are counted in; not every market calls it a pip."""
+        return self.market.step(self)
+
+    @property
+    def distance_name(self) -> str:
+        return self.market.distance_name(self)
+
+    @property
+    def lot_size(self) -> int:
+        return self.lot or self.market.lot_of(self)
+
+    @property
+    def currencies(self) -> tuple[str, ...]:
+        return self.market.currencies(self)
 
 
 @dataclass(frozen=True, slots=True)

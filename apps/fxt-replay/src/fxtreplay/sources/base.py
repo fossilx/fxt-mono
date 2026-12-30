@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Literal, NamedTuple
+from typing import Any, ClassVar, Literal, NamedTuple, Protocol, runtime_checkable
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from fxtcharts import Bars
 
 from ..names import SLUG
-from ..trading import Tick
+from ..trading import MARKETS, Instrument, Tick
 
 Origin = Literal["local", "web"]
 PriceSide = Literal["mid", "bid", "ask"]
@@ -33,15 +33,22 @@ class Cancelled(Exception):
 class SymbolInfo:
     symbol: str
     description: str
-    base: str = ""                    # EUR in EURUSD; empty for what isn't a currency pair
+    base: str = ""                    # EUR in EURUSD; needed for what can be traded
     quote: str = ""
     digits: int = 2
     years: tuple[int, ...] | None = None        # those with data; None: not known before asking for them
     resolution: int = 60              # seconds per bar: its lowest timeframe, and its smallest step in a trade
-    tradable: bool = False            # only currency pairs can be, for now
+    tradable: bool = False            # if its source has no TradePrices, another one's can be used
     kind: str = "forex"
     timezone: str = "America/New_York"
     hours: str = "24x7"               # like "0930-1600", in that timezone
+    market: str = "forex"             # whose rules a trade in it follows, see trading/markets.py
+    lot: int | None = None            # units in a lot, if it isn't what is usual in that market
+    leverage: float | None = None     # if it isn't the account's
+
+    def instrument(self, id: str | None = None) -> Instrument:
+        """What the trade engine needs to know of it."""
+        return Instrument(id or self.symbol, self.base, self.quote, self.digits, self.leverage, MARKETS[self.market], self.lot)
 
 
 class Prices(NamedTuple):
@@ -87,11 +94,40 @@ class Wanted:
 type Report = Callable[[float, str], None]
 
 
-class Source:
-    """An opened source. Ranges include bars that open at `start` and exclude those that open at `end`.
+# What a source can be used for depends on the methods it has. Ranges include bars that open at `start` and
+# exclude those that open at `end`. A bar counts as known at its time plus its symbol's resolution. Give daily
+# bars 00:00 UTC of their date.
 
-    A bar counts as known at its time plus its symbol's resolution. Give daily bars 00:00 UTC of their date.
-    """
+
+@runtime_checkable
+class ChartData(Protocol):
+    """Its symbols can be shown on charts."""
+
+    def candles(self, symbol: str, start: int, end: int) -> Bars:
+        """What the charts draw."""
+        ...
+
+
+@runtime_checkable
+class TradePrices(Protocol):
+    """Its tradable symbols can be traded."""
+
+    def quotes(self, symbol: str, start: int, end: int) -> QuoteBars:
+        """What trades fill at. Has the same bars as `candles`, if it has those."""
+        ...
+
+
+@runtime_checkable
+class TickData(Protocol):
+    """Fills inside a bar can be exact."""
+
+    def ticks(self, symbol: str, start: int, end: int) -> Sequence[Tick] | None:
+        """Ticks from `start` up to `end` (milliseconds), or None when there are none."""
+        ...
+
+
+class Source:
+    """An opened source: a list of symbols. Its other methods, named above, tell what it is good for."""
 
     name: str
     downloads: ClassVar[bool] = False
@@ -102,18 +138,6 @@ class Source:
 
     def prepare(self, wanted: Sequence[Wanted], report: Report) -> None:
         """Fetch what isn't there yet. Runs in the background, before a session opens; nothing is fetched later."""
-
-    def candles(self, symbol: str, start: int, end: int) -> Bars:
-        """What the charts draw."""
-        raise NotImplementedError
-
-    def quotes(self, symbol: str, start: int, end: int) -> QuoteBars:
-        """What trades fill at. Has the same bars as `candles`. Only asked for tradable symbols."""
-        raise NotImplementedError
-
-    def ticks(self, symbol: str, start: int, end: int) -> Sequence[Tick] | None:
-        """Ticks from `start` up to `end` (milliseconds), or None when there are none."""
-        return None
 
 
 class SourceConfig(BaseModel):

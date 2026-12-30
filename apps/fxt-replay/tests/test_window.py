@@ -1,15 +1,18 @@
 """The real window, driven with a mouse and a keyboard. The tests build on each other, in order."""
 
+import json
 import shutil
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 
 from conftest import add_toy
 from fxtreplay.qt.download import Download
+from fxtreplay.sources import SourceError
 from fxtshell import AppInfo
 
 
@@ -180,6 +183,7 @@ def test_another_symbol(ui):
 
 def test_a_pending_order(ui):
     ui.s.message.connect(ui.said.append)
+    ui.s.problem.connect(ui.said.append)
     for trade in engine(ui).open_trades:
         ui.s.closeTrade(trade.id, ui.s.lotsOf(trade.id, 100), "")
     ui.s.charts.activeChart("made-up:EURUSD", "60")
@@ -377,14 +381,10 @@ def test_a_session_with_a_downloaded_reference(ui, monkeypatch, tmp_path):
     hold = tmp_path / "hold"
     hold.touch()
     monkeypatch.setenv("TOY_HOLD", str(hold))
-    ui.click("newSession")
-    ui.type("sessionName", "Mixed")
-    ui.type("startDate", "2025-03-03")
-    ui.type("endDate", "2025-03-28")
-    ui.type("symbolSearch", "500")
-    ui.click("found0")
-    assert not ui.shows("found0")
-    ui.click("createSession")
+    made = {"name": "Mixed", "source": "made-up", "start": "2025-03-03", "end": "2025-03-28", "history_days": 730,
+            "rows": 1, "cols": 2, "symbols": ["indices:^SPX"], "account": {},
+            "charts": [{"symbol": "made-up:EURUSD", "timeframe": t} for t in ("240", "60")]}
+    assert ui.home.createSession(json.dumps(made)) == ""
     ui.until(lambda: ui.home.download, what="download started")
     ui.until(lambda: ui.shows("downloadText"), what="the bar")
     assert ui.home.createSession("{}") and ui.s is None                         # one at a time
@@ -515,6 +515,45 @@ def test_changing_the_reference_symbols(ui):
     assert ui.js(CHARTS)[1].startswith("made_up:EURUSD")
 
 
+def test_choosing_a_symbol_of_another_source(ui, monkeypatch, tmp_path):
+    """From the chart's own symbol search, while the replay goes on; what can't be had is told."""
+    s, hold = ui.s, tmp_path / "hold"
+    s.problem.connect(ui.said.append)
+    assert ui.home.saveSource("", "Yahoo: mine", "toy", "{}") == ""
+    ui.home.reloadPlugins()                                                      # asks the sources again
+    ui.ready()
+    ui.until(lambda: "yahoo-mine:^VIX" in s.charts.service.offered, what="the list")
+    ui.js("(fxtWorkspace.symbolPicker.open('VIX'), 0)")
+    ui.wait(400)
+    rows = "[...document.querySelectorAll('.vela-sp-row')]"
+    names = ui.js(rows + ".map(r => getComputedStyle(r.querySelector('.vela-sp-badge'), '::after').content)")
+    assert '"Yahoo: mine"' in names
+    hold.touch()
+    monkeypatch.setenv("TOY_HOLD", str(hold))
+    picked = f"([...document.querySelectorAll('.vela-sp-row')][{names.index(chr(34) + 'Yahoo: mine' + chr(34))}].click(), 0)"
+    before = ui.js("[fxtWorkspace.active.symbol, fxtWorkspace.active.timeframe]")
+    ui.js(picked)
+    ui.until(lambda: s.ticket.view["symbol"] == "^VIX" and s.ticket.view["tradable"] is False, what="the chart asks")
+    clock = s._session.feed.cursor
+    ui.click("stepForward")
+    assert s._session.feed.cursor > clock
+    hold.unlink()
+    ui.until(lambda: "yahoo-mine:^VIX" in s._session.feed.instruments and not s.fetching, what="it came")
+    ui.until(lambda: ("yahoo-mine:^VIX", "1D") in s.charts.service.watched, what="it is drawn")
+    assert not s.ticket.view["coming"] and "Yahoo: mine" in [x["text"] for x in ui.home.currentSources]
+    assert [u.symbols for u in s._session.file.spec.references if u.source.id == "yahoo-mine"] == [["^VIX"]]
+
+    def refuse(*_):
+        raise SourceError("They want money for it.")
+    monkeypatch.setattr(type(ui.home._app), "fetch", refuse)
+    ui.js("(fxtWorkspace.active.setSymbol('yahoo_mine:^SPX'), 0)")
+    ui.until(lambda: "They want money" in ui.said[-1], what="the reason")
+    assert ui.shell.messages.items[-1].level == "warning" and s.ticket.view["coming"]
+    ui.js(f"(fxtWorkspace.active.setSymbol('{before[0]}'), fxtWorkspace.active.setTimeframe('{before[1]}'), 0)")
+    ui.until(lambda: not s.ticket.view["coming"], what="back")
+    ui.home.removeSource("yahoo-mine")
+
+
 def test_a_session_of_the_first_version(ui):
     ui.home.closeSession()
     ui.wait(300)
@@ -530,3 +569,94 @@ def test_no_warnings(ui):
     ui.home.closeSession()
     ui.wait(400)
     assert [t for t in ui.printed if ".qml" in t and "crosshair sync" not in t or "Error" in t] == []
+
+
+def test_the_form_of_a_new_session(ui):
+    """What to trade is searched, and a broker without prices asks for them."""
+    ui.home.closeSession()
+    ui.wait(300)
+    ui.click("newSession")
+    assert not ui.shows("pricesFrom")
+    ui.click("browseSymbols")
+    assert ui.shows("found5")
+    ui.click("browseSymbols")
+    ui.type("sessionName", "Chosen")
+    ui.type("symbolSearch", "eujpy")                                             # EURJPY
+    ui.click("found0")
+    assert not ui.shows("found0")
+    ui.click("createSession")
+    ui.until(lambda: ui.s is not None, what="opened")
+    ui.ready()
+    assert ui.s._session.data.tradable == {"made-up:EURJPY", "made-up:EURUSD", "made-up:USDJPY"}
+    assert ui.js(CHARTS)[0].startswith("made_up:EURJPY")
+
+
+def test_a_gold_trade(ui, monkeypatch):
+    from fxtreplay.sources.synthetic import Synthetic
+    real = Synthetic.symbols
+    gold = {"base": "XAU", "quote": "USD", "market": "metals", "digits": 3}
+    monkeypatch.setattr(Synthetic, "symbols", lambda self: [replace(s, **gold) if s.symbol == "USDJPY" else s for s in real(self)])
+    ui.home.closeSession()
+    ui.wait(300)
+    made = {"name": "Gold", "source": "made-up", "start": "2025-03-03", "end": "2025-03-28", "history_days": 30, "rows": 1,
+            "cols": 1, "account": {}, "charts": [{"symbol": "made-up:USDJPY", "timeframe": "60"}]}
+    assert ui.home.createSession(json.dumps(made)) == ""
+    ui.ready()
+    ui.click("stopAdd")
+    ui.click("trailAdd")
+    v = ui.s.ticket.view
+    assert (v["sizeText"], v["unitName"], v["distanceName"]) == ("0.1 lots", "oz", "USD") and 0 < float(v["trail"]) < 50
+    ui.type("sizeField", "0.025")
+    assert ui.s.ticket.view["sizeText"] == "0.02 lots"             # whole ounces
+    ui.type("sizeField", "0.5")
+    ui.click("placeTrade")
+    t, = engine(ui).open_trades
+    assert t.units == 50 and ui.s.openTrades[str(t.id)]["distance"].endswith(" USD")
+
+
+def test_choosing_the_symbol_of_a_trade(ui):
+    ui.home.closeSession()
+    ui.wait(300)
+    made = {"name": "Several", "source": "made-up", "start": "2025-03-03", "end": "2025-03-28", "history_days": 30, "rows": 1,
+            "cols": 2, "account": {}, "charts": [{"symbol": f"made-up:{s}", "timeframe": "60"} for s in ("EURUSD", "GBPUSD")]}
+    assert ui.home.createSession(json.dumps(made)) == ""
+    ui.ready()
+    t = ui.s.ticket
+    label = lambda: ui.on("ticketSymbol", "return item.displayText + ' ' + item.model[item.currentIndex].note")    # noqa: E731
+    pick = lambda name: ui.on("ticketSymbol", f"const i = item.model.findIndex(s => s.name === '{name}');"          # noqa: E731
+                                              "item.currentIndex = i; item.activated(i); return 'x'")
+    ui.s.charts.activeChart("made-up:EURUSD", "60")
+    ui.wait(100)
+    assert label() == "Selected chart EURUSD"
+    ui.s.charts.activeChart("made-up:GBPUSD", "60")
+    ui.wait(100)
+    assert label() == "Selected chart GBPUSD" and t.view["symbol"] == "GBPUSD"
+
+    ui.click("ticketSymbol")                                                     # with the mouse
+    p = ui.spot("ticketSymbol")
+    names = [s["name"] for s in t.symbols]
+    assert names[0] == "Selected chart" and names[1:] == sorted(names[1:]) and "USDJPY" in names
+    QTest.mouseClick(ui.shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, p + QPoint(0, 80))
+    ui.wait(200)
+    assert t.view["symbol"] == names[1] and label().strip() == names[1]
+    pick("EURUSD")
+    assert label().strip() == "EURUSD" and t.view["symbol"] == "EURUSD"
+    ui.click("stopAdd")
+    stop = t.view["stop"]
+    ui.s.charts.activeChart("made-up:EURUSD", "60")
+    ui.s.charts.activeChart("made-up:GBPUSD", "60")                              # looking around changes nothing
+    ui.wait(100)
+    assert label().strip() == "EURUSD" and t.view["symbol"] == "EURUSD" and t.view["stop"] == stop != ""
+    assert len(ui.lines("ticket", "stop")) == 1                                  # on the chart of EURUSD
+    ui.click("placeTrade")
+    pick("USDJPY")                                                               # on none of the charts
+    ui.click("stopAdd")
+    ui.click("placeTrade")
+    pick("Selected chart")
+    assert label() == "Selected chart GBPUSD" and t.view["symbol"] == "GBPUSD"
+    ui.click("sellSide")
+    ui.click("placeTrade")
+    assert [x.symbol for x in engine(ui).open_trades] == ["made-up:EURUSD", "made-up:USDJPY", "made-up:GBPUSD"]
+    ui.click("stepForward")
+    ui.settle()
+    assert engine(ui).open_stats().trades + len(engine(ui).closed_trades) == 3

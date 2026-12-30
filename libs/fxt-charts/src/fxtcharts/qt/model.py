@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import traceback
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from ..core.feed import Feed
+from ..core.source import Instrument
 from ..indicators import IndicatorError
 from ..layout import StartLayout
 from ..marks import Line, Marker, group
@@ -33,10 +34,12 @@ class ChartModel(QObject):
     busyChanged = Signal()
     rangeShown = Signal(str)                 # the answer to show_range: "" or why no chart shows it, "symbol" or "far"
     failed = Signal(str)                     # something to tell the user
+    wanted = Signal(str)                     # a chart asks for an instrument of offer(); answer with supply()
 
     # ---- between the model and the page
     reply = Signal(int, str)                 # request id, {"ok": true, "data"} or {"ok": false, "error"}
-    event = Signal(str, str)                 # "bars" | "reload" | "theme" | "marks" | "shortcuts" | "range" | "latest" | "restart", JSON
+    event = Signal(str, str)                 # "bars" | "reload" | "theme" | "marks" | "shortcuts" | "range" | "latest" | "restart" |
+                                             # "offer" | "supply", JSON
     cursorShapeChanged = Signal(str)
     pageSaved = Signal()                     # ready to be loaded again
 
@@ -66,6 +69,16 @@ class ChartModel(QObject):
     def clear_lines(self, name: str) -> None:
         if self.service.marks.pop(name, None) is not None:
             self._send_group(name)
+
+    def offer(self, instruments: Iterable[Instrument]) -> None:
+        """Let the user choose from these as well. The feed gets one only when a chart asks for it: see `wanted`."""
+        self.event.emit("offer", json.dumps(self.service.offer(instruments)))
+
+    def supply(self, symbol: str, problem: str = "") -> None:
+        """The answer to `wanted`, whenever it is ready: the feed has the instrument now, or why it never will."""
+        self.event.emit("supply", json.dumps({"symbol": symbol, "problem": problem}))
+        if not problem and symbol == self.activeSymbol:
+            self.activeChanged.emit()
 
     def show_range(self, symbol: str, start: int, end: int) -> None:
         """Scroll every chart of `symbol` to a stretch of time (UTC seconds), with some room around it. Charts
@@ -180,6 +193,15 @@ class ChartModel(QObject):
     @Slot(str)
     def rangeAnswer(self, problem: str) -> None:
         self.rangeShown.emit(problem)
+
+    @Slot(str)
+    def want(self, symbol: str) -> None:
+        if symbol in self.service.feed.instruments:
+            self.supply(symbol)
+        elif symbol in self.service.offered:
+            self.wanted.emit(symbol)
+        else:
+            self.supply(symbol, "There is no such symbol.")
 
     @Slot()
     def readyToRestart(self) -> None:

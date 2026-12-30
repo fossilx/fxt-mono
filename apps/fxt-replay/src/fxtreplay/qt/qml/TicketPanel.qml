@@ -2,15 +2,16 @@ import QtQuick
 import QtQuick.Layouts
 import FxtShell
 
-// An order on the selected chart's symbol, at the market or at a price.
+// An order on the selected chart's symbol or a chosen one, at the market or at a price.
 Panel {
     id: panel
     required property var ticket
     readonly property var v: ticket.view
+    readonly property string unitName: v.unitName     // changes less often than `v`, so menus stay open
     readonly property bool buy: v.side === "buy"
 
     title: "New trade"
-    note: v.symbol
+    note: open ? "" : v.symbol
 
     component SideButton: AppButton {
         property string side
@@ -36,7 +37,7 @@ Panel {
         Layout.fillWidth: true
         AppLabel { text: exit.label; level: "muted"; Layout.preferredWidth: 60 }
         PriceField { objectName: exit.name + "Field"; visible: exit.price !== ""; Layout.fillWidth: true; value: exit.price; onCommitted: text => panel.ticket.setExit(exit.name, text) }
-        AppLabel { visible: exit.name === "trail" && exit.price !== ""; text: "pips"; level: "muted" }
+        AppLabel { visible: exit.name === "trail" && exit.price !== ""; text: panel.v.distanceName; level: "muted" }
         IconButton { visible: exit.price !== ""; iconName: "close"; iconSize: 12; tip: "Remove"; onClicked: panel.ticket.setExit(exit.name, "") }
         AppButton { objectName: exit.name + "Add"; visible: exit.price === ""; Layout.fillWidth: true; text: "Add"; subtle: true; focusPolicy: Qt.NoFocus; onClicked: panel.ticket.addExit(exit.name) }
     }
@@ -64,10 +65,27 @@ Panel {
         onClicked: panel.ticket.setPending(pending)
     }
 
+    RowLayout {
+        Layout.fillWidth: true
+        AppLabel { text: "Symbol"; level: "muted"; Layout.preferredWidth: 60 }
+        AppComboBox {
+            id: symbols
+            readonly property int chosen: Math.max(0, panel.ticket.symbols.findIndex(s => s.id === panel.ticket.chosen))
+            objectName: "ticketSymbol"
+            Layout.fillWidth: true
+            focusPolicy: Qt.NoFocus
+            model: panel.ticket.symbols
+            textRole: "name"
+            noteRole: "note"
+            currentIndex: chosen
+            onModelChanged: currentIndex = Qt.binding(() => chosen)      // a new list starts at its first row
+            onActivated: index => panel.ticket.choose(model[index].id)
+        }
+    }
     AppLabel {
         objectName: "referenceOnly"
         visible: !panel.v.tradable
-        text: "Reference only"
+        text: panel.v.coming ? "No prices yet" : "Reference only"
         font.weight: Font.DemiBold
     }
     AppLabel {
@@ -75,7 +93,8 @@ Panel {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         level: "muted"
-        text: "This symbol can't be traded in this session. Select a chart of one that can."
+        text: panel.v.coming ? "They are being fetched, or could not be. The messages (Ctrl+J) tell more."
+                             : "This symbol can't be traded in this session. Select a chart of one that can, or choose it above."
     }
     ColumnLayout {
         visible: panel.v.tradable
@@ -104,7 +123,7 @@ Panel {
             AppLabel { text: "Size"; level: "muted"; Layout.preferredWidth: 60 }
             PriceField { objectName: "sizeField"; Layout.fillWidth: true; Layout.minimumWidth: 60; value: String(panel.v.size); onCommitted: text => panel.ticket.setSize(text) }
             AppComboBox {
-                readonly property var modes: [{ value: "lots", label: "lots" }, { value: "units", label: "units" }, { value: "risk", label: "% risk" }]
+                readonly property var modes: [{ value: "lots", label: "lots" }, { value: "units", label: panel.unitName }, { value: "risk", label: "% risk" }]
                 Layout.preferredWidth: 96
                 focusPolicy: Qt.NoFocus
                 model: modes

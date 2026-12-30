@@ -20,6 +20,8 @@ tests/driver.py   runs the demo and evaluates JavaScript in its page
   something general instead (as lines did). Those things live in the app or in `demo/`.
 - The page's own names for symbols (`made_up:EURUSD`, sometimes without a source) stay in the page:
   `host.idOf` turns them into Python's ids. Never cut a prefix off by hand.
+- In the page, `byId` has every symbol on offer and `here` the ones the feed has. Ask Python for bars only
+  after `want(symbol)`. Source names are shown by CSS (`showLabels`); as Vela's `prefix` they would become part of ids.
 - No lookahead: bars reach the page only through a `Feed`, which stops at its cursor. Keep
   `test_no_lookahead` and `test_only_uses_the_past` passing for anything new.
 - Indicator updates send only changed bars and are merged in the page, so `compute()` must not

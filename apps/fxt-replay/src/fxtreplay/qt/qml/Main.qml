@@ -25,6 +25,12 @@ Item {
             Action { text: "&Open plugins folder"; onTriggered: home.openPluginsFolder() }
         }
         AppMenu {
+            title: "View"
+            AppMenuItem { action: win.actions.messages }
+            AppMenuItem { action: win.actions.fullScreen }
+            AppMenuItem { action: win.actions.theme }
+        }
+        AppMenu {
             title: "Help"                    // no Alt letter: Alt+H draws a horizontal line on a chart
             Action { text: "&Keyboard shortcuts"; enabled: root.inSession; onTriggered: screen.item.showShortcuts() }
             AppMenuSeparator {}
@@ -35,6 +41,13 @@ Item {
         AppLabel { anchors.verticalCenter: parent.verticalCenter; text: root.windowTitle; level: "muted" }
     }
     property Component statusBarContent: Item {
+        AppLabel {
+            objectName: "fetching"
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            level: "caption"
+            color: theme.c.accent
+            text: root.inSession ? home.current.fetching : ""
+        }
         NotedLabel {
             anchors.verticalCenter: parent.verticalCenter
             level: "caption"
@@ -44,11 +57,12 @@ Item {
     }
     function homeClicked() { if (win.modalStack.length === 0) home.closeSession() }
 
-    Component.onCompleted: if (home.warning) win.toast(home.warning)
+    Component.onCompleted: if (home.warning) win.toast(home.warning, "warning")
 
     Connections {
         target: home
         function onMessage(text) { win.toast(text) }
+        function onProblem(text) { win.toast(text, "warning") }
         function onCurrentChanged() {
             // The session is handed over once, so nothing is left bound to it while the screen closes.
             if (home.current) screen.setSource("SessionScreen.qml", { session: home.current })

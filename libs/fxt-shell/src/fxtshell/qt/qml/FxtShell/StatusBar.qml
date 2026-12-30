@@ -22,6 +22,20 @@ Rectangle {
             Layout.fillHeight: true
             sourceComponent: bar.extra
         }
+        RowLayout {
+            spacing: 4
+            AppLabel { visible: messages.unread > 0; text: messages.unread; level: "caption"; color: theme.c.accent }
+            IconButton {
+                objectName: "toggleMessages"
+                implicitWidth: 22
+                implicitHeight: 22
+                iconName: "console"
+                iconSize: 14
+                active: messages.open
+                tip: "Messages (Ctrl+J)"
+                onClicked: messages.open = !messages.open
+            }
+        }
         AppLabel { text: "v" + app.version; level: "caption"; color: theme.c.textFaint }
     }
 }

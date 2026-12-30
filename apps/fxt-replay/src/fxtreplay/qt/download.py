@@ -1,10 +1,11 @@
-"""Runs ReplayApp.prepare in the background and says how far it is."""
+"""Runs something that downloads in the background and says how far it is."""
 
 from __future__ import annotations
 
 import threading
 import traceback
 from collections.abc import Callable
+from typing import Any
 
 from PySide6.QtCore import QObject, Signal, Slot
 
@@ -13,18 +14,18 @@ from ..sources import Cancelled, Report, SourceError
 
 class Download(QObject):
     changed = Signal()
-    finished = Signal()                      # look at `cancelled`, `failed` and `problems`
+    finished = Signal()                      # look at `cancelled`, `failed` and `result`
     _progress = Signal(float, str)           # from the other thread to this one
     _ended = Signal()
 
-    def __init__(self, work: Callable[[Report], list[str]], title: str, parent: QObject):
+    def __init__(self, work: Callable[[Report], Any], title: str, parent: QObject):
         super().__init__(parent)
         self.title = title
         self.text = ""
         self.done = 0.0
         self.stopping = self.cancelled = False
         self.failed = ""
-        self.problems: list[str] = []
+        self.result: Any = None              # what `work` returned
         self._work = work
         self._stop = threading.Event()
         self._progress.connect(self._moved)
@@ -59,7 +60,7 @@ class Download(QObject):
 
     def _run(self) -> None:
         try:
-            self.problems = self._work(self._report)
+            self.result = self._work(self._report)
         except Cancelled:
             self.cancelled = True
         except SourceError as exc:

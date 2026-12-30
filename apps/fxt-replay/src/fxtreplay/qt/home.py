@@ -17,7 +17,7 @@ from fxtcharts import LABELS
 from fxtcharts.core.feed import timeframes_for
 from fxtshell.settings.schema import describe
 
-from ..app import ReplayApp
+from ..app import ReplayApp, match
 from ..plugins import LoadedPlugin, PluginError
 from ..sessions import SessionError, SessionSpec
 from ..sources import SourceError
@@ -34,15 +34,18 @@ class HomeBridge(QObject):
     sourcesChanged = Signal()
     sessionsChanged = Signal()
     currentChanged = Signal()
+    currentSourcesChanged = Signal()
     sourceChanged = Signal(str)              # slug: a source has other settings now; ask which to use
     downloadChanged = Signal()
     message = Signal(str)
+    problem = Signal(str)                    # something went wrong
 
     def __init__(self, replay: ReplayApp):
         super().__init__()
         self._app = replay
         self._current: SessionBridge | None = None
         self._download: Download | None = None
+        self.currentChanged.connect(self.currentSourcesChanged)
 
     def _try(self, action: Callable[[], object]) -> str:
         try:
@@ -98,7 +101,8 @@ class HomeBridge(QObject):
         plugins = self._app.sources.plugins
         problems = [self._about(p) for p in plugins if p.problem]
         mine = [self._about(p) for p in plugins if not p.problem and self._is_users(p)]
-        self.message.emit("\n".join(problems or mine or ["There are no plugins in the folder."]))
+        (self.problem if problems else self.message).emit(
+            "\n".join(problems or mine or ["There are no plugins in the folder."]))
 
     @Slot(str, result=str)
     def newIndicator(self, title: str) -> str:
@@ -136,8 +140,8 @@ class HomeBridge(QObject):
         self.sourcesChanged.emit()
 
     def _names(self, spec: SessionSpec) -> list[dict]:
-        """Its sources, the trading source first, for a NotedLabel."""
-        return [{"text": use.source.name, "note": self._app.sources.origin(use.source)} for use in self._app.current(spec).uses]
+        """Its sources, those to trade on first, for a NotedLabel."""
+        return [{"text": c.name, "note": self._app.sources.origin(c)} for c in self._app.current(spec).configs]
 
     # ------------------------------------------------------------------ sessions
 
@@ -160,10 +164,25 @@ class HomeBridge(QObject):
     def freeSlug(self, name: str) -> str:
         return self._app.free_slug(name) if name.strip() else ""
 
-    @Slot(str, result="QVariantMap")
-    def choices(self, source_id: str) -> dict:
+    @Slot(str, result="QVariantList")
+    def priceSources(self, source_id: str) -> list:
+        """The sources that a broker without prices can take them from; [] for any other source."""
         try:
-            return {"problem": "", **self._app.choices(source_id)}
+            ids = self._app.price_sources(source_id)
+        except EXPECTED:
+            return []
+        return [s for s in self.sources if s["id"] in ids]
+
+    @Slot(str, "QVariantList", result="QVariantList")
+    def matching(self, text: str, symbols: list) -> list:
+        """Which of `symbols` look like `text`, the best first."""
+        found = [(match(text, s["symbol"], s["description"]), s) for s in symbols] if text.strip() else []
+        return [s for rank, s in sorted((f for f in found if f[0] is not None), key=lambda f: f[0])]
+
+    @Slot(str, str, result="QVariantMap")
+    def choices(self, source_id: str, prices_id: str) -> dict:
+        try:
+            return {"problem": "", **self._app.choices(source_id, prices_id)}
         except EXPECTED as exc:
             return {"problem": str(exc), "symbols": [], "currencies": [], "downloads": False}
 
@@ -177,10 +196,10 @@ class HomeBridge(QObject):
         """Symbols of every source but `skip`."""
         return self._app.search(text, skip)
 
-    @Slot(str, str, result="QVariantList")
-    def missingRates(self, source_id: str, currency: str) -> list:
+    @Slot(str, str, str, result="QVariantList")
+    def missingRates(self, source_id: str, prices_id: str, currency: str) -> list:
         try:
-            return self._app.missing_rates(source_id, currency)
+            return self._app.missing_rates(source_id, currency, prices_id)
         except EXPECTED:
             return []
 
@@ -230,7 +249,7 @@ class HomeBridge(QObject):
     @Slot(str)
     def deleteSession(self, slug: str) -> None:
         if problem := self._try(lambda: self._app.sessions.delete(slug)):
-            self.message.emit(problem)
+            self.problem.emit(problem)
         self.sessionsChanged.emit()
 
     # ------------------------------------------------------------------ the open session
@@ -241,10 +260,10 @@ class HomeBridge(QObject):
         try:
             problem = self._app.source_problem(slug)
         except EXPECTED as exc:
-            self.message.emit(str(exc))
+            self.problem.emit(str(exc))
             return
         if self._download is not None:
-            self.message.emit(BUSY)
+            self.problem.emit(BUSY)
             return
         if problem == "changed":
             self.sourceChanged.emit(slug)
@@ -257,13 +276,13 @@ class HomeBridge(QObject):
     def openSession(self, slug: str, new_settings: bool) -> None:
         """Fetches what its sources lack first; the home screen shows how far that is."""
         if self._download is not None:
-            self.message.emit(BUSY)
+            self.problem.emit(BUSY)
             return
         self.closeSession()
         try:
             spec = self._app.to_open(slug, new_settings=new_settings)
         except EXPECTED as exc:
-            self.message.emit(str(exc))
+            self.problem.emit(str(exc))
             return
         if not self._app.downloads(spec):
             self._show(slug, new_settings)
@@ -281,24 +300,25 @@ class HomeBridge(QObject):
         if done.cancelled:
             self.message.emit("The download was stopped. What is already here is kept.")
         elif done.failed:
-            self.message.emit(done.failed)
+            self.problem.emit(done.failed)
         else:
             self._show(slug, new_settings)
-            for problem in done.problems:
-                self.message.emit(problem)
+            for problem in done.result:
+                self.problem.emit(problem)
 
     def _show(self, slug: str, new_settings: bool) -> None:
         try:
             session = self._app.open(slug, new_settings=new_settings)
         except EXPECTED as exc:
-            self.message.emit(str(exc))
+            self.problem.emit(str(exc))
             return
-        self._current = SessionBridge(session, self)
+        self._current = SessionBridge(session, self._app, self)
+        self._current.fetchingChanged.connect(self.currentSourcesChanged)
         self.currentChanged.emit()
         if session.warning:
-            self.message.emit(session.warning)
+            self.problem.emit(session.warning)
 
-    @Property("QVariantList", notify=currentChanged)
+    @Property("QVariantList", notify=currentSourcesChanged)
     def currentSources(self) -> list:
         return self._names(self._current._session.spec) if self._current is not None else []
 

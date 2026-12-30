@@ -10,15 +10,15 @@ from fxtcharts import ChartModel, Line
 
 from ..sessions import ReplaySession
 from ..sources import SourceError
-from ..trading import LOT, EntryType, Side, TradingError
-from .text import money, pips, pips_text, price_text, read_number, size_text
+from ..trading import FOREX, EntryType, Instrument, Side, TradingError
+from .text import distance_text, distance_value, money, price_text, read_number, size_text, symbol_name
 
 GROUP = "ticket"
-SIZES = {"lots": 0.1, "units": 10_000.0, "risk": 1.0}
 
 
 class Ticket(QObject):
     changed = Signal()
+    symbolsChanged = Signal()                            # what can be chosen, or what is
     failed = Signal(str)
 
     def __init__(self, session: ReplaySession, charts: ChartModel, parent: QObject):
@@ -27,10 +27,12 @@ class Ticket(QObject):
         self._charts = charts
         self._side = Side.BUY
         self._mode = "lots"
-        self._sizes = dict(SIZES)                        # each way of sizing remembers its own number
+        self._typed: dict[tuple[str, int, str], float] = {}  # (market, lot, way of sizing) -> its number
+        self._chosen = ""                                # a symbol, or "" for the selected chart's
+        self._listed: list[dict[str, str]] = []
         self._clear()
         charts.activeChanged.connect(self._symbol_changed)
-        self._symbol = ""
+        self._symbol, self._ready = "", False
         self._symbol_changed()
 
     # ------------------------------------------------------------------ what it holds
@@ -42,9 +44,12 @@ class Ticket(QObject):
         self._note = ""
 
     def _symbol_changed(self) -> None:
-        if self._charts.activeSymbol == self._symbol:    # only the timeframe is another
+        self._list()
+        symbol = self._chosen or self._charts.activeSymbol
+        ready = symbol in self._session.data.symbols     # or still being fetched
+        if (symbol, ready) == (self._symbol, self._ready):      # another timeframe, or another chart while one is chosen
             return
-        self._symbol = self._charts.activeSymbol
+        self._symbol, self._ready = symbol, ready
         note = self._note
         self._clear()                                    # prices of another symbol mean nothing here
         self._note = note
@@ -57,8 +62,18 @@ class Ticket(QObject):
 
     def refresh(self) -> None:
         """Prices or settings changed."""
+        self._list()
         self._show(self._price, self._exits)
         self.changed.emit()
+
+    def _list(self) -> None:
+        data = self._session.data
+        names = sorted((symbol_name(id), id) for id in data.tradable)
+        listed = [{"id": "", "name": "Selected chart", "note": symbol_name(self._charts.activeSymbol)},
+                  *({"id": id, "name": name, "note": ""} for name, id in names)]
+        if listed != self._listed:
+            self._listed = listed
+            self.symbolsChanged.emit()
 
     def _market(self) -> float | None:
         quote = self._session.engine.quotes.get(self._symbol)
@@ -89,13 +104,26 @@ class Ticket(QObject):
         by = price - self._entry()
         return {k: None if p is None else round(p + by, self._digits()) for k, p in self._exits.items()}
 
+    @property
+    def _instrument(self) -> Instrument | None:
+        return self._session.engine.instruments.get(self._symbol)
+
+    def _size_key(self) -> tuple[str, int, str]:
+        i = self._instrument
+        return (i.market.id, i.lot_size, self._mode) if i else (FOREX.id, FOREX.lot, self._mode)
+
+    def _size(self) -> float:
+        """Each way of sizing remembers its own number, for each kind of thing to trade."""
+        key = self._size_key()
+        return self._typed.get(key, {"lots": 0.1, "units": key[1] / 10, "risk": 1.0}[self._mode])
+
     def _units(self, stop: float | None) -> int:
-        size = self._sizes[self._mode]
+        size = self._size()
         if self._mode == "risk":
             if stop is None:
                 raise TradingError("A size in % risk needs a stop.")
             return self._session.engine.size_for_risk(self._symbol, self._side, size, stop, price=self._price)
-        return round(size * LOT) if self._mode == "lots" else round(size)
+        return round(size * self._instrument.lot_size) if self._mode == "lots" else round(size)
 
     def _outcome(self, price: float, units: int) -> float:
         """Profit or loss in account money if this trade closed at `price`."""
@@ -113,7 +141,7 @@ class Ticket(QObject):
                                   draggable=True))
             for name, color in (("stop", "@negative"), ("target", "@positive")):
                 if (at := exits[name]) is not None:
-                    distance = pips(self._session, self._symbol, (at - entry) * self._side.sign)
+                    distance = distance_text(self._session, self._symbol, (at - entry) * self._side.sign)
                     label = "trailing stop" if name == "stop" and self._trail is not None else name
                     lines.append(Line(name, at, f"New {label}  {distance}", color, "dotted", draggable=True))
         if lines:
@@ -139,24 +167,25 @@ class Ticket(QObject):
     @Property("QVariantMap", notify=changed)
     def view(self) -> dict[str, Any]:
         s = self._session
-        info = s.data.symbols.get(self._symbol)
+        info, i = s.data.symbols.get(self._symbol), self._instrument
         out = {
-            "symbol": info.symbol if info else "", "tradable": self._symbol in s.data.tradable,
-            "side": self._side.value, "mode": self._mode, "size": self._sizes[self._mode],
+            "symbol": symbol_name(self._symbol), "coming": info is None, "tradable": self._symbol in s.data.tradable,
+            "side": self._side.value, "mode": self._mode, "size": self._size(),
             "pending": self._price is not None, "type": "", "price": "", "stop": "", "target": "", "trail": "", "bid": "", "ask": "", "entry": "", "sizeText": "", "risk": "", "reward": "",
-            "ratio": "", "problem": "", "currency": s.spec.account.currency, "note": self._note}
+            "ratio": "", "problem": "", "currency": s.spec.account.currency,
+            "unitName": i.market.unit if i else "units", "distanceName": i.distance_name if i else "", "note": self._note}
         quote, entry = s.engine.quotes.get(self._symbol), self._entry()
         if info is None or quote is None or entry is None:
             return out | {"problem": "There is no price for this symbol yet."}
         stop, target = self._first_stop(), self._exits["target"]
         out |= {"bid": price_text(info, quote.bid), "ask": price_text(info, quote.ask), "entry": price_text(info, entry),
                 "stop": price_text(info, self._exits["stop"]), "target": price_text(info, target),
-                "trail": pips_text(s, self._symbol, self._trail)}
+                "trail": distance_value(s, self._symbol, self._trail)}
         if self._price is not None:
             out |= {"type": self._type(entry).value, "price": price_text(info, entry)}
         try:
             units = self._units(stop)
-            out["sizeText"] = size_text(units)
+            out["sizeText"] = size_text(s, self._symbol, units)
             loss = -self._outcome(stop, units) if stop is not None else None
             gain = self._outcome(target, units) if target is not None else None
             if loss is not None:
@@ -171,6 +200,22 @@ class Ticket(QObject):
         except TradingError as exc:
             out["problem"] = str(exc)
         return out
+
+    @Property("QVariantList", notify=symbolsChanged)
+    def symbols(self) -> list[dict[str, str]]:
+        """What the next trade can be on: the selected chart's symbol, or always the same one."""
+        return self._listed
+
+    @Property(str, notify=symbolsChanged)
+    def chosen(self) -> str:
+        return self._chosen
+
+    @Slot(str)
+    def choose(self, symbol: str) -> None:
+        if symbol != self._chosen and (not symbol or symbol in self._session.data.tradable):
+            self._chosen = symbol
+            self.symbolsChanged.emit()
+            self._symbol_changed()
 
     @Slot(str)
     def setSide(self, side: str) -> None:
@@ -193,7 +238,7 @@ class Ticket(QObject):
     def setSize(self, text: str) -> None:
         value = read_number(text)
         if value is not None and value > 0:
-            self._sizes[self._mode] = value
+            self._typed[self._size_key()] = value
         self.refresh()
 
     @Slot(bool)
@@ -216,7 +261,7 @@ class Ticket(QObject):
 
     @Slot(str, str)
     def setExit(self, name: str, text: str) -> None:
-        """Type a price, or a distance in pips for "trail"; an empty text removes it."""
+        """Type a price, or a distance for "trail"; an empty text removes it."""
         value = read_number(text)
         if not text.strip():
             if name != "trail":
@@ -225,7 +270,7 @@ class Ticket(QObject):
                 self._trail = None
         elif value is not None and value > 0:
             if name == "trail":
-                self._set_trail(value * self._session.engine.instruments[self._symbol].pip)
+                self._set_trail(value * self._instrument.pip)
             else:
                 self._exits[name] = round(value, self._digits())
         self.refresh()
@@ -237,7 +282,7 @@ class Ticket(QObject):
 
     @Slot(str)
     def addExit(self, name: str) -> None:
-        """Put it at a distance that suits the selected chart, ready to drag."""
+        """Put it at a distance that suits the selected chart's timeframe, ready to drag."""
         entry = self._entry()
         if entry is None:
             return
@@ -251,11 +296,14 @@ class Ticket(QObject):
 
     def _room(self) -> float:
         """One and a half times the usual height of the chart's recent candles, but at least a few spreads."""
-        bars = self._session.feed.bars(self._symbol, self._charts.activeTimeframe, limit=14)
+        timeframe, offered = self._charts.activeTimeframe, self._session.feed.timeframes_of(self._symbol)
+        if timeframe not in offered:                     # the selected chart can show another symbol than this one
+            timeframe = offered[0]
+        bars = self._session.feed.bars(self._symbol, timeframe, limit=14)
         quote = self._session.engine.quotes[self._symbol]
         usual = float((bars.high - bars.low).mean()) if len(bars) else 0.0
-        pip = self._session.engine.instruments[self._symbol].pip
-        return max(1.5 * usual, 4 * (quote.ask - quote.bid), 5 * pip)
+        least = self._instrument.market.least(self._instrument)
+        return max(1.5 * usual, 4 * (quote.ask - quote.bid), 5 * least)
 
     @Slot(str)
     def setNote(self, note: str) -> None:

@@ -46,6 +46,8 @@ Item {
     Connections {
         target: root.session
         function onMessage(text) { win.toast(text) }
+        function onProblem(text) { win.toast(text, "warning") }
+        function onNoted(text) { messages.add(text) }
     }
     Connections {
         target: root.player
@@ -69,7 +71,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 model: root.session.charts
-                onMessage: text => win.toast(text)
+                onMessage: (text, level) => win.toast(text, level)
                 onCrashed: root.player.pause()
 
                 NoteBox {
@@ -110,6 +112,7 @@ Item {
                                     id: trade
                                     required property int modelData
                                     readonly property var t: root.session.openTrades[String(modelData)] || {}
+                                    readonly property string distanceName: t.distanceName || ""
                                     Layout.fillWidth: true
                                     spacing: 6
                                     RowLayout {
@@ -126,13 +129,13 @@ Item {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         AppLabel { text: "from " + (trade.t.entry || ""); level: "caption"; font.family: theme.fonts.mono; Layout.fillWidth: true }
-                                        AppLabel { text: trade.t.pips || ""; level: "caption"; font.family: theme.fonts.mono }
+                                        AppLabel { text: trade.t.distance || ""; level: "caption"; font.family: theme.fonts.mono }
                                         IconButton { objectName: "details" + trade.modelData; iconName: "history"; iconSize: 14; tip: "History and notes"; onClicked: root.review.openTrade(trade.modelData) }
                                     }
                                     AppLabel { objectName: "banked"; visible: text !== ""; text: trade.t.banked || ""; level: "caption" }
                                     ItemValues {
                                         kind: "trade"; item: trade.modelData; values: trade.t
-                                        fields: [["Stop", "stop"], ["Target", "target"], ["Trail, pips", "trail"]]
+                                        fields: [["Stop", "stop"], ["Target", "target"], ["Trail, " + trade.distanceName, "trail"]]
                                         AppButton {
                                             objectName: "closeTrade" + trade.modelData
                                             Layout.fillWidth: true
@@ -157,6 +160,7 @@ Item {
                                     id: order
                                     required property int modelData
                                     readonly property var o: root.session.orders[String(modelData)] || {}
+                                    readonly property string distanceName: o.distanceName || ""
                                     Layout.fillWidth: true
                                     spacing: 6
                                     RowLayout {
@@ -167,7 +171,7 @@ Item {
                                     }
                                     ItemValues {
                                         kind: "order"; item: order.modelData; values: order.o
-                                        fields: [["Size, lots", "units"], ["Price", "price"], ["Stop", "stop"], ["Target", "target"], ["Trail, pips", "trail"]]
+                                        fields: [["Size, lots", "units"], ["Price", "price"], ["Stop", "stop"], ["Target", "target"], ["Trail, " + order.distanceName, "trail"]]
                                         AppButton {
                                             objectName: "cancelOrder" + order.modelData
                                             Layout.fillWidth: true
@@ -262,7 +266,7 @@ Item {
 
         Repeater {
             model: [["Trade", (closeDialog.t.side === "buy" ? "Buy " : "Sell ") + (closeDialog.t.size || "")], ["Entry", closeDialog.t.entry],
-                    ["Price now", closeDialog.t.now], ["Result", closeDialog.part.profit + " " + root.session.currency + "  (" + (closeDialog.t.pips || "") + ")"]]
+                    ["Price now", closeDialog.t.now], ["Result", closeDialog.part.profit + " " + root.session.currency + "  (" + (closeDialog.t.distance || "") + ")"]]
             RowLayout {
                 id: line
                 required property var modelData

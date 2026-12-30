@@ -9,6 +9,7 @@ src/fxtshell/
     settings/     saved settings, generated form fields (no Qt)
     qt/app.py     ShellApp: builds and runs the window
     qt/bridges.py `theme`, `platform`, `app`, `prefs`
+    qt/messages.py `messages`: the list behind the panel above the status bar
     qt/qml/FxtShell/  the QML module apps import (add new files to `qmldir`)
     demo/         example app
 ```

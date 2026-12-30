@@ -12,8 +12,8 @@ import QtQuick.Window
 //     property Component statusBarContent  placed in the status bar, before the version
 //     function homeClicked()               called when the app name is clicked
 //
-// Everything below the window can use `win`: win.toast(text), win.openSettings(sectionId), and the
-// ready-made menu entries in win.actions: preferences, theme, fullScreen, about, quit. Their shortcuts
+// Everything below the window can use `win`: win.toast(text, level), win.openSettings(sectionId), and the
+// ready-made menu entries in win.actions: preferences, theme, messages, fullScreen, about, quit. Their shortcuts
 // work whether or not the app has a menu.
 ApplicationWindow {
     id: win
@@ -63,6 +63,13 @@ ApplicationWindow {
             enabled: win.modalStack.length === 0
             onTriggered: themePopup.open()
         }
+        readonly property Action messages: Action {
+            text: "&Messages"; shortcut: "Ctrl+J"; checkable: true; checked: messages.open
+            onTriggered: {
+                messages.open = !messages.open
+                checked = Qt.binding(() => messages.open)       // the click replaced the binding
+            }
+        }
         readonly property Action fullScreen: Action {
             text: win.visibility === Window.FullScreen ? "Exit &full screen" : "&Full screen"; shortcut: "F11"
             onTriggered: win.toggleFullScreen()
@@ -87,7 +94,14 @@ ApplicationWindow {
     function pushModal(m) { modalStack = modalStack.concat([m]) }
     function popModal(m) { modalStack = modalStack.filter(x => x !== m) }
 
-    function toast(text) { toastText.text = text; toastBox.opacity = 1; toastTimer.restart() }
+    // Show it for a moment, and keep it among the messages. `level`: "info" | "warning" | "error"
+    function toast(text, level) {
+        messages.add(text, level || "info")
+        if (messages.open) return            // it is on the screen already
+        toastText.text = text
+        toastBox.opacity = 1
+        toastTimer.restart()
+    }
 
     Component.onCompleted: {
         if (initialGeometry.x !== null && initialGeometry.x !== undefined) {
@@ -97,7 +111,7 @@ ApplicationWindow {
         if (initialGeometry.maximized)
             showMaximized()
         if (startupWarnings.length)
-            toast(startupWarnings.join("\n"))
+            toast(startupWarnings.join("\n"), "warning")
     }
     onClosing: app.saveGeometry(x, y, width, height, maximized)
 
@@ -161,6 +175,13 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 source: contentUrl
+            }
+
+            MessagePanel {
+                objectName: "messagePanel"
+                Layout.fillWidth: true
+                most: frame.height / 2
+                visible: messages.open
             }
 
             StatusBar {

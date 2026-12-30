@@ -5,7 +5,7 @@ import polars as pl
 import pytest
 
 from conftest import LAKE_START
-from fxtreplay.sources import SourceConfig, SourceError, Sources
+from fxtreplay.sources import SourceConfig, SourceError, Sources, TickData, TradePrices
 
 START = int(LAKE_START.timestamp())
 DAY = 86_400
@@ -91,7 +91,7 @@ def test_synthetic_spread(sources):
     for symbol, spread in (("EURUSD", 0.0002), ("USDJPY", 0.02)):
         q = source.quotes(symbol, 0, FAR)
         assert np.allclose(q.ask.high - q.bid.high, spread)
-    assert source.ticks("EURUSD", 0, 60_000) is None
+    assert isinstance(source, TradePrices) and not isinstance(source, TickData)
 
 
 def test_first_run_finds_the_lake(tmp_path, monkeypatch, lake_root):

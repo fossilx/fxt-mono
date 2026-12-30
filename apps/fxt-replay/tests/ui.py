@@ -33,9 +33,11 @@ class Ui:
         self.shell.expose("probe", self.probe)
         self.said: list[str] = []
         self.home.message.connect(self.said.append)
+        self.home.problem.connect(self.said.append)
         self._calls = 0
         assert self.shell.load()
         self.root = self.shell.engine.rootObjects()[0]
+        self.wait(300)                       # until everything has its place
 
     @property
     def s(self):

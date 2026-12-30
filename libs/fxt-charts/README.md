@@ -30,11 +30,23 @@ In QML:
 ```qml
 import FxtCharts
 
-ChartWorkspace { model: charts; onMessage: text => win.toast(text) }
+ChartWorkspace { model: charts; onMessage: (text, level) => win.toast(text, level) }
 ```
 
 Moving the feed's clock (`feed.step("15")`, `feed.advance(t)`, `feed.seek(t)`) updates every chart
 that follows it. `charts.busy` is true until the page has drawn the last move, so playback can wait.
+
+### Symbols the feed doesn't have yet
+
+```python
+charts.offer(instruments)                       # the symbol search lists these too
+charts.wanted.connect(fetch)                    # a chart asks for one, by its id: take your time
+charts.supply("yahoo:^SPX")                     # after source.instruments() has it and feed.refresh()
+charts.supply("yahoo:^SPX", "No network")       # or: it can't be had
+```
+
+The chart shows that it is loading until the answer comes; everything else goes on. `Instrument.source_name` is
+what the search shows as the symbol's source.
 
 ### Enlarging a chart
 

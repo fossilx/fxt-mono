@@ -89,4 +89,12 @@ A source type can also set `origin = "local"` or `origin = "web"`. The app shows
 like "dukascopy-python (web)".
 
 `src/fxtreplay/sources/base.py` has the contract for a source, and `sources/dukascopy.py` is an example that
-downloads. After a reload, sources that are already open go on as they were until the app is restarted.
+downloads. What a source can do is up to the methods it has: `candles` puts its symbols on charts, `quotes`
+lets the ones marked `tradable` be traded, and `ticks` makes fills exact. Leave out what it can't do.
+
+A symbol marked `tradable` also needs its `base` and `quote` ("XAU" and "USD"), and `market="metals"` if it isn't
+a currency pair. `lot` and `leverage` are for a broker whose terms differ from the usual ones. A source that has
+tradable symbols but no `quotes` is a broker without prices: the new session form then asks which source to take
+the prices from. Symbols are matched by their base and quote.
+
+After a reload, sources that are already open go on as they were until the app is restarted.

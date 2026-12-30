@@ -67,7 +67,7 @@ Rectangle {
             onAccepted: go()
             function go() {
                 const problem = bar.player.goTo(text)
-                if (problem) win.toast(problem)
+                if (problem) win.toast(problem, "warning")
                 else { text = ""; focus = false }
             }
         }

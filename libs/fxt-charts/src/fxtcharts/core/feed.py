@@ -8,6 +8,7 @@ until its time is up, as it would live. Any number of charts can follow the same
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import lru_cache
 from typing import Protocol
 
 import numpy as np
@@ -37,8 +38,8 @@ class Feed(Protocol):
     def listen(self, listener: Listener) -> Callable[[], None]: ...
 
 
-def timeframes_for(resolution: int) -> list[str]:
-    """The timeframes that can be built from bars of `resolution` seconds: never finer ones."""
+@lru_cache
+def _timeframes_for(resolution: int) -> tuple[str, ...]:
     out = []
     for tf, minutes in TIMEFRAMES.items():
         if minutes is None:                              # sessions start at 17:00 New York, on the hour
@@ -47,7 +48,12 @@ def timeframes_for(resolution: int) -> list[str]:
             ok = minutes * MINUTE >= resolution and minutes * MINUTE % resolution == 0
         if ok:
             out.append(tf)
-    return out
+    return tuple(out)
+
+
+def timeframes_for(resolution: int) -> list[str]:
+    """The timeframes that can be built from bars of `resolution` seconds: never finer ones."""
+    return list(_timeframes_for(resolution))
 
 
 class ReplayFeed:
@@ -55,14 +61,10 @@ class ReplayFeed:
         """The source's first instrument sets the clock. `first` keeps the clock from going back further; the bars before it still show as history."""
         self.source = source
         self.name = source.name
-        self.instruments = {i.id: i for i in source.instruments()}
+        self.instruments: dict[str, Instrument] = {}
+        self.refresh()
         if not self.instruments:
             raise ValueError(f"{source.name} has no symbols")
-        self._timeframes = {r: timeframes_for(r) for r in {i.resolution for i in self.instruments.values()}}
-        for resolution, found in self._timeframes.items():
-            if not found:
-                raise ValueError(f"{source.name}: no timeframe can be built from {resolution}-second bars")
-        self.timeframes = [tf for tf in TIMEFRAMES if any(tf in found for found in self._timeframes.values())]
         self._series: dict[tuple[str, str], Series] = {}
         self._listeners: list[Listener] = []
         # The first symbol's bars stand for the market's opening hours when stepping.
@@ -77,12 +79,25 @@ class ReplayFeed:
             self.first = min(max(self.first, first), self.last)
         self.cursor = self._clamp(cursor if cursor is not None else self.last)
 
+    def refresh(self) -> None:
+        """The source has more instruments than before."""
+        found = {i.id: i for i in self.source.instruments()}
+        for i in found.values():
+            if not timeframes_for(i.resolution):
+                raise ValueError(f"{self.source.name}: no timeframe can be built from {i.resolution}-second bars")
+        self.instruments = found
+
     # ------------------------------------------------------------------ reading
+
+    @property
+    def timeframes(self) -> list[str]:
+        used = {tf for r in {i.resolution for i in self.instruments.values()} for tf in timeframes_for(r)}
+        return [tf for tf in TIMEFRAMES if tf in used]
 
     def timeframes_of(self, symbol: str) -> list[str]:
         if symbol not in self.instruments:
             raise ValueError(f"unknown symbol '{symbol}'")
-        return self._timeframes[self.instruments[symbol].resolution]
+        return timeframes_for(self.instruments[symbol].resolution)
 
     def series(self, symbol: str, tf: str) -> Series:
         tf = normalize_timeframe(tf)

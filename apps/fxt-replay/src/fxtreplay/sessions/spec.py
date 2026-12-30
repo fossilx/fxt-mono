@@ -43,6 +43,7 @@ class SessionSpec(BaseModel):
     name: str = Field(min_length=1)
     slug: str = Field(pattern=f"^{SLUG}$")
     trading: SourceUse                          # sets the clock, and trades fill at its prices
+    broker: SourceConfig | None = None          # says what can be traded and how, if the trading source doesn't
     references: list[SourceUse] = []            # only to look at
     start: int                                  # replay-start and replay-end, UTC seconds
     end: int
@@ -73,6 +74,11 @@ class SessionSpec(BaseModel):
     @property
     def uses(self) -> list[SourceUse]:
         return [self.trading, *self.references]
+
+    @property
+    def configs(self) -> list[SourceConfig]:
+        """Of everything it uses."""
+        return [*([self.broker] if self.broker else []), *(use.source for use in self.uses)]
 
     def start_layout(self) -> StartLayout:
         return StartLayout(self.rows, self.cols, tuple(ChartSpec(c.symbol, c.timeframe) for c in self.charts))

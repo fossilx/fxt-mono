@@ -22,9 +22,10 @@ from ..settings.builtin import BUILTIN_IDS
 from ..settings.schema import SettingsSection
 from ..themes import ThemeRegistry
 from .bridges import WEB_FLAGS, WEB_NO_GPU, AppBridge, PlatformBridge, PrefsBridge, ThemeBridge
+from .messages import MessageLog
 
 QML_DIR = Path(__file__).parent / "qml"
-RESERVED = frozenset({"theme", "app", "platform", "prefs", "alphaBuffer", "startupNativeTitleBar",
+RESERVED = frozenset({"theme", "app", "platform", "prefs", "messages", "alphaBuffer", "startupNativeTitleBar",
                       "initialGeometry", "startupWarnings", "contentUrl", "win"})
 
 # Known-harmless warnings printed by Qt itself, filtered from the console.
@@ -101,6 +102,7 @@ class ShellApp:
         self.warnings = [w for w in (self.store.warning,) if w] + registry.warnings
 
         self.theme = ThemeBridge(registry, self.settings, set(families))
+        self.messages = MessageLog(self.settings)
         self.platform = PlatformBridge(self.settings)
         self.app = AppBridge(info, self.store, self.settings, theme_dir)
         self.prefs = PrefsBridge(self.settings, self.app, self.theme, self.platform, families, list(sections),
@@ -152,6 +154,7 @@ class ShellApp:
         ctx = self.engine.rootContext()
         for name, value in {
             "theme": self.theme, "platform": self.platform, "app": self.app, "prefs": self.prefs,
+            "messages": self.messages,
             "alphaBuffer": alpha_buffer,
             "startupNativeTitleBar": s.native_title_bar,
             "initialGeometry": s.window.model_dump(),

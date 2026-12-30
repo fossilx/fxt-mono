@@ -12,6 +12,7 @@ AppSwitch 1.0 AppSwitch.qml
 AppTextField 1.0 AppTextField.qml
 Icon 1.0 Icon.qml
 IconButton 1.0 IconButton.qml
+MessagePanel 1.0 MessagePanel.qml
 Modal 1.0 Modal.qml
 NotedLabel 1.0 NotedLabel.qml
 ResizeHandles 1.0 ResizeHandles.qml

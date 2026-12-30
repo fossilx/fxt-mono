@@ -118,3 +118,55 @@ print("done")
 def test_menu(tmp_path, frame):
     r = subprocess.run([sys.executable, "-c", MENU, str(tmp_path), frame], capture_output=True, text=True, timeout=60)
     assert r.stdout.strip().endswith("done") and ".qml" not in r.stderr, r.stdout + r.stderr
+
+
+MESSAGES = """
+import sys, json
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer, QEventLoop
+from PySide6.QtQml import QQmlExpression
+from PySide6.QtTest import QTest
+from fxtshell import AppInfo
+from pathlib import Path
+home = Path(sys.argv[1])
+AppInfo.config_dir = property(lambda self: home)
+from fxtshell.demo.__main__ import build
+
+shell = build(["test"])
+assert shell.load()
+root, log = shell.engine.rootObjects()[0], shell.messages
+content = root.property("content")
+def js(text):
+    value = QQmlExpression(shell.engine.contextForObject(content), content, text).evaluate()
+    return value[0] if isinstance(value, tuple) else value
+def wait(ms=250):
+    loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
+panel, rows = (root.findChild(QObject, n) for n in ("messagePanel", "messageList"))
+wait(300)
+js("win.toast('Saved')"); log.add("No prices for that day", "warning"); log.add("  ")
+assert [(m.level, m.text) for m in log.items] == [("info", "Saved"), ("warning", "No prices for that day")]
+assert log.unread == 2 and not panel.property("visible")
+QTest.keyClick(shell.window, Qt.Key.Key_J, Qt.KeyboardModifier.ControlModifier); wait()
+assert panel.property("visible") and log.unread == 0 and rows.property("count") == 2
+for n in range(2100):
+    log.add(f"Message {n}")
+wait()
+assert log.count == 2000 and log.items[-1].text == "Message 2099" and rows.property("atYEnd")
+height, top = panel.property("height"), panel.mapToScene(QPoint(300, 1)).toPoint()
+QTest.mousePress(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, top)
+for y in (10, 25, 40):
+    QTest.mouseMove(shell.window, top - QPoint(0, y)); wait(30)
+QTest.mouseRelease(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, top - QPoint(0, 40)); wait()
+assert abs(panel.property("height") - height - 40) <= 2, (height, panel.property("height"))
+log.copy()
+assert shell.qt.clipboard().text().endswith("info     Message 2099")
+log.clear(); assert rows.property("count") == 0
+QTimer.singleShot(0, root.close); shell.qt.exec(); shell.shutdown()
+saved = json.loads((home / "settings.json").read_text())
+assert saved["console_open"] and saved["console_height"] == height + 40, saved
+print("done")
+"""
+
+
+def test_messages(tmp_path):
+    r = subprocess.run([sys.executable, "-c", MESSAGES, str(tmp_path)], capture_output=True, text=True, timeout=60)
+    assert r.stdout.strip().endswith("done") and ".qml" not in r.stderr, r.stdout + r.stderr

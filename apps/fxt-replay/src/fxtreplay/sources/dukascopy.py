@@ -1,4 +1,4 @@
-"""Prices downloaded from Dukascopy: currency pairs to trade, and indices, metals and stocks for reference.
+"""Prices downloaded from Dukascopy: currency pairs and metals to trade, and indices, stocks and more for reference.
 
 It needs `dukascopy-python`, and shows what a download plugin takes: symbols() and fetch().
 """
@@ -19,6 +19,7 @@ from dukascopy_python.instruments import INSTRUMENT_CODE_TO_DATA
 from pydantic import BaseModel, Field
 
 from ..plugins import Plugin
+from ..trading import METALS, market_of
 from .base import PRICE_SIDE, Prices, PriceSide, QuoteBars, SourceError, SourceType, SymbolInfo
 from .download import DownloadSource
 
@@ -43,9 +44,12 @@ def _symbol(code: str) -> SymbolInfo | None:
     if kind is None:
         return None
     base, _, quote = d["name"].rpartition("/")
+    base = base.removesuffix(".CMD")
     pair = kind == "forex"
-    return SymbolInfo(base + quote if pair else d["name"], d["description"] or d["name"], base if pair else "",
-                      quote if pair else "", d["priceScale"] or 2, tradable=pair, kind=kind)
+    tradable = pair or base in METALS.lots and quote not in METALS.lots
+    return SymbolInfo(base + quote if pair else d["name"], d["description"] or d["name"], base if tradable else "",
+                      quote if tradable else "", d["priceScale"] or 2, tradable=tradable, kind=kind,
+                      market=market_of(base))
 
 
 class DukascopySource(DownloadSource):

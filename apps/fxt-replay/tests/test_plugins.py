@@ -302,7 +302,10 @@ def test_dukascopy_symbols(app, dukascopy):
     symbols = {s.symbol: s for s in app.sources.open(app.sources.get("duka")).symbols()}
     e, i = symbols["EURUSD"], symbols["USA500.IDX/USD"]
     assert (e.base, e.quote, e.digits, e.tradable, e.resolution) == ("EUR", "USD", 5, True, 3600)
-    assert symbols["USDJPY"].digits == 3 and i.kind == "index" and not i.tradable and not symbols["XAU/USD"].tradable
+    assert symbols["USDJPY"].digits == 3 and i.kind == "index" and not i.tradable
+    gold, copper = symbols["XAU/USD"], symbols["COPPER.CMD/USD"]
+    assert (gold.base, gold.quote, gold.tradable, gold.market) == ("XAU", "USD", True, "metals") and not copper.tradable
+    assert symbols["XPT.CMD/USD"].base == "XPT" and not symbols["XAU/XAG"].tradable
     assert app.search("dollar index")["symbols"][0]["symbol"] == "DOLLAR.IDX/USD"
 
 
@@ -351,3 +354,144 @@ def test_a_session_of_the_first_version(app, tmp_path):
     assert s.file.undone()[0].events[0].new["symbol"] == "made-up:EURUSD"
     assert json.loads(s.file.layout)["charts"][0]["symbol"] == "GBPUSD"      # the page adds the source
     s.close()
+
+
+# ---------------------------------------------------------------- symbols added to an open session
+
+EURO = [{"symbol": "made-up:EURUSD", "timeframe": "60"}]
+
+def test_adding_a_reference_to_an_open_session(app, toy):
+    slug = app.create(form(charts=EURO, symbols=[]))
+    s, _ = opened(app, slug)
+    offered, problems = app.library(s)
+    ids = {i.id: i for i in offered}
+    assert problems == [] and "made-up:EURUSD" in ids and ids["indices:^SPX"].source_name == "Indices"
+    s.feed.step("240")
+    now, found = s.feed.cursor, app.fetch(s, "indices:^SPX", quiet)
+    s.add(found)
+    assert s.feed.cursor == now and s.feed.timeframes_of("indices:^SPX") == ["1D", "1W", "1M"]
+    assert s.feed.bars("indices:^SPX", "1D").time[-1] + DAY <= now < s.data.bars("indices:^SPX").time[-1]
+    assert "indices:^SPX" not in s.data.tradable and "indices:^SPX" not in s.engine.instruments
+    s.add(app.fetch(s, "indices:^VIX", quiet))
+    s.close()
+    s, _ = opened(app, slug)                                    # it was saved with the session
+    assert [(u.source.id, u.symbols) for u in s.spec.references] == [("indices", ["^SPX", "^VIX"])]
+    assert len(s.feed.bars("indices:^VIX", "1D"))
+    s.close()
+
+
+def test_a_symbol_that_can_not_be_added(app, monkeypatch):
+    s, _ = opened(app, app.create(form(charts=EURO, symbols=[])))
+    monkeypatch.setenv("TOY_FAILS", "1")
+    with pytest.raises(SourceError, match="no network"):
+        app.fetch(s, "indices:^SPX", quiet)
+    with pytest.raises(SourceError, match="has no .DAX"):
+        app.fetch(s, "indices:^DAX", quiet)
+    app.sources.types.pop("toy")
+    found, problems = app.library(s)
+    assert {i.source for i in found} == {"made-up"} and "Indices aren't available" in problems[0]
+    assert s.spec.references == []
+    s.close()
+
+
+def test_adding_a_symbol_to_trade(app, dukascopy):
+    slug = app.create(form(source="duka", charts=[{"symbol": "duka:EURUSD", "timeframe": "60"}], symbols=[]))
+    s, _ = opened(app, slug)
+    assert s.data.tradable == {"duka:EURUSD"}
+    s.add(app.fetch(s, "duka:EURGBP", quiet))                   # GBPUSD converts its money
+    assert s.data.tradable == {"duka:EURUSD", "duka:EURGBP", "duka:GBPUSD"} and s.missing_rates() == []
+    with s.trading("duka:EURGBP") as e:
+        t = e.open_trade("duka:EURGBP", Side.SELL, 1000)
+    s.feed.step("60")
+    assert s.engine.profit_of(t) != 0
+    s.add(app.fetch(s, "duka:USA500.IDX/USD", quiet))
+    assert "duka:USA500.IDX/USD" not in s.data.tradable
+    s.close()
+    s, _ = opened(app, slug)
+    assert [t.symbol for t in s.engine.open_trades] == ["duka:EURGBP"]
+    s.close()
+
+
+def test_trading_gold(app, dukascopy):
+    slug = app.create(form(source="duka", charts=[{"symbol": "duka:XAU/USD", "timeframe": "60"}], symbols=[]))
+    s, _ = opened(app, slug)
+    with s.trading("duka:XAU/USD") as e:
+        e.open_trade("duka:XAU/USD", Side.BUY, 100)
+    assert s.data.tradable == {"duka:XAU/USD"} and s.engine.open_stats().used_margin == pytest.approx(100 * 1.0801 / 50)
+    s.close()
+
+
+# ---------------------------------------------------------------- what to trade, and a broker without prices
+
+BROKER = '''
+from fxtreplay.plugins import Plugin
+from fxtreplay.sources import Source, SourceType, SymbolInfo
+
+class Broker(Source):
+    def __init__(self, name):
+        self.name = name
+    def symbols(self):
+        return [SymbolInfo("EUR/USD.pro", "Euro", "EUR", "USD", 5, tradable=True, lot=1000, leverage=30),
+                SymbolInfo("XAUUSD", "Gold", "XAU", "USD", 2, tradable=True, market="metals", lot=10),
+                SymbolInfo("ABCJPY", "Not in the prices", "ABC", "JPY", 3, tradable=True)]
+
+class BrokerType(SourceType):
+    id, name = "broker", "Broker"
+    def open(self, name, params, cache):
+        return Broker(name)
+
+class BrokerPlugin(Plugin):
+    id, name = "broker", "Broker"
+    def source_types(self):
+        return [BrokerType()]
+plugin = BrokerPlugin()
+'''
+
+
+def test_a_broker_without_prices(app, dukascopy):
+    (app.plugins_dir / "broker.py").write_text(BROKER)
+    app.reload_plugins()
+    app.sources.add("My broker", "broker", {})
+    assert app.price_sources("made-up") == [] and set(app.price_sources("my-broker")) >= {"made-up", "duka"}
+    with pytest.raises(SourceError, match="no prices of its own"):
+        app.choices("my-broker")
+    with pytest.raises(SourceError, match="nothing that can be traded|nothing that My broker"):
+        app.choices("my-broker", "indices")
+    assert [c["id"] for c in app.choices("my-broker", "duka")["symbols"]] == ["duka:EURUSD", "duka:XAU/USD"]
+    assert app.missing_rates("my-broker", "EUR", "duka") == []
+
+    charts = [{"symbol": "duka:EURUSD", "timeframe": "60"}]
+    slug = app.create(form(source="my-broker", prices="duka", charts=charts, trade=["duka:XAU/USD"], symbols=["duka:EURGBP"]))
+    s, problems = opened(app, slug)
+    assert problems == [] and [c.id for c in s.spec.configs] == ["my-broker", "duka"]
+    assert s.data.tradable == {"duka:EURUSD", "duka:XAU/USD"}       # the broker doesn't have EURGBP
+    e, g = (s.engine.instruments[i] for i in ("duka:EURUSD", "duka:XAU/USD"))
+    assert (e.lot_size, e.leverage, g.lot_size, g.market.id) == (1000, 30, 10, "metals")
+    with s.trading("duka:EURUSD") as engine:
+        engine.open_trade("duka:EURUSD", Side.BUY, 3000)
+    assert s.engine.open_stats().used_margin == pytest.approx(3000 * 1.0801 / 30)
+    ids = {i.id for i in app.library(s)[0]}
+    assert "duka:GBPUSD" in ids and not any(i.startswith("my-broker") for i in ids)       # it has nothing for charts
+    s.close()
+    app.sources.remove("my-broker")
+    assert app.source_problem(slug) == "missing"
+    opened(app, slug)[0].close()                                    # its own copy is enough
+
+
+def test_choosing_what_to_trade(app):
+    slug = app.create(form(charts=EURO, symbols=[], trade=["made-up:EURJPY"]))
+    spec = app.to_open(slug)
+    assert spec.trading.symbols == ["EURUSD", "EURJPY", "USDJPY"]    # the chart's, the chosen, and to convert yen
+    s, _ = opened(app, slug)
+    assert s.data.tradable == {"made-up:EURUSD", "made-up:EURJPY", "made-up:USDJPY"}
+    s.add(app.fetch(s, "made-up:GBPUSD", quiet))
+    s.close()
+    assert "GBPUSD" in app.to_open(slug).trading.symbols
+
+
+@pytest.mark.parametrize("text, symbol, rank", [
+    ("eur", "EURUSD", 0), ("usd", "EURUSD", 1), ("xauusd", "XAU/USD", 0), ("eusd", "EURUSD", 3), ("dollar", "EURUSD", 2),
+    ("uer", "EURUSD", None), ("z", "EURUSD", None), ("^spx", "^SPX", 0), ("/", "XAU/USD", 2)])
+def test_how_well_a_symbol_fits(text, symbol, rank):
+    from fxtreplay.app import match
+    assert match(text, symbol, "Something in US dollar") == rank

@@ -16,6 +16,7 @@ class Instrument:
     digits: int                       # decimals in a quoted price
     kind: str = "forex"
     source: str = ""                  # a short name, needed when a feed has several: "lake"
+    source_name: str = ""             # what users read; empty: the short one
     resolution: int = 60              # seconds per bar of its data: 60 for 1-minute bars, 86400 for daily ones
     timezone: str = "America/New_York"
     hours: str = "24x7"               # when it trades, in that timezone, like "0930-1600"

@@ -32,6 +32,8 @@ class ShellSettings(BaseModel):
     window_effects: bool = True          # rounded corners + shadow on the frameless window
     web_gpu: bool = False                # let web views hand their frames over on the graphics card
     window_buttons: Literal["auto", "windows", "chevrons", "mac"] = "auto"
+    console_open: bool = False           # the panel with messages above the status bar
+    console_height: int = Field(180, ge=80, le=1000)
     window: WindowGeometry = Field(default_factory=WindowGeometry)
     # The app's own settings by section id. Sparse: only keys the user changed.
     sections: dict[str, dict[str, Any]] = Field(default_factory=dict)

@@ -2,7 +2,8 @@
 // browser version could swap the QWebChannel for a websocket here.
 //
 //     request(method, params) -> Promise     answers come from ChartService (service.py)
-//     on(name, handler)                      "bars" | "reload" | "theme" | "marks" | "shortcuts" | "range" | "latest" | "restart"
+//     on(name, handler)                      "bars" | "reload" | "theme" | "marks" | "shortcuts" | "range" | "latest" | "restart" |
+//                                            "offer" | "supply"
 //     call(name, ...args)                    one-way calls to ChartModel
 window.connectHost = () => new Promise(resolve => {
     "use strict";

@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import FxtShell
 
-// Symbols from any source, chosen one by one.
+// Symbols chosen one by one, from any source or `among` some.
 ColumnLayout {
     id: picker
     property var picked: []                  // {id, symbol, sourceName, origin, description, resolution, years}
@@ -11,25 +11,33 @@ ColumnLayout {
     property bool downloads: false           // it only has the symbols chosen for the session
     // A trading source that doesn't download has all its symbols in the session already.
     readonly property string skip: downloads ? "" : trading
-    readonly property bool possible: home.sources.some(s => s.id !== skip)
+    readonly property bool possible: among !== null || home.sources.some(s => s.id !== skip)
+    property var among: null                 // a list like `picked`; their source needs no mention then
+    property bool browsing: false            // shows all of `among`
+    property string placeholder: "Find a symbol to add, like EURUSD or index"
     property var found: []
     property string note: ""
     signal changed()
 
     function reset() {
         search.text = ""
+        browsing = false
         look()
     }
     function look() {
-        const answer = home.search(search.text, skip)
+        const left = among ? among.filter(s => !picked.some(p => p.id === s.id)) : []
+        if (search.text.trim()) browsing = false
+        const answer = !among ? home.search(search.text, skip)
+                              : { symbols: browsing ? left : home.matching(search.text, left), problems: [] }
         found = answer.symbols
         note = !search.text.trim() || found.length ? "" : ["Nothing found."].concat(answer.problems).join(" ")
     }
     function add(item) {
         if (!picked.some(p => p.id === item.id)) { picked = picked.concat([item]); changed() }
-        reset()
+        if (browsing) look()
+        else reset()
     }
-    function remove(id) { picked = picked.filter(p => p.id !== id); changed() }
+    function remove(id) { picked = picked.filter(p => p.id !== id); changed(); if (browsing) look() }
 
     Layout.fillWidth: true
     spacing: 8
@@ -52,8 +60,8 @@ ColumnLayout {
                     id: label
                     x: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    prefix: chip.modelData.symbol + "  ·  "
-                    parts: [{ text: chip.modelData.sourceName, note: chip.modelData.origin }]
+                    prefix: chip.modelData.symbol + (picker.among ? "" : "  ·  ")
+                    parts: picker.among ? [] : [{ text: chip.modelData.sourceName, note: chip.modelData.origin }]
                 }
                 IconButton {
                     anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
@@ -66,14 +74,25 @@ ColumnLayout {
             }
         }
     }
-    AppTextField {
-        id: search
-        objectName: "symbolSearch"
+    RowLayout {
         visible: picker.possible
         Layout.fillWidth: true
-        placeholderText: "Find a symbol to add, like EURUSD or index"
-        onTextEdited: picker.look()
-        onAccepted: if (picker.found.length) picker.add(picker.found[0])
+        spacing: 6
+        AppTextField {
+            id: search
+            objectName: "symbolSearch"
+            Layout.fillWidth: true
+            placeholderText: picker.placeholder
+            onTextEdited: picker.look()
+            onAccepted: if (picker.found.length) picker.add(picker.found[0])
+        }
+        IconButton {
+            objectName: "browseSymbols"
+            visible: picker.among !== null
+            iconName: picker.browsing ? "chevron-up" : "chevron-down"
+            tip: picker.browsing ? "Close the list" : "Show all"
+            onClicked: { search.text = ""; picker.browsing = !picker.browsing; picker.look() }
+        }
     }
     AppLabel {
         visible: text !== ""
@@ -111,7 +130,7 @@ ColumnLayout {
                     spacing: 12
                     AppLabel { text: hit.modelData.symbol; Layout.preferredWidth: 150 }
                     AppLabel { text: hit.modelData.description; level: "muted"; Layout.fillWidth: true }
-                    NotedLabel { parts: [{ text: hit.modelData.sourceName, note: hit.modelData.origin }]; level: "caption" }
+                    NotedLabel { visible: !picker.among; parts: [{ text: hit.modelData.sourceName, note: hit.modelData.origin }]; level: "caption" }
                 }
             }
         }
