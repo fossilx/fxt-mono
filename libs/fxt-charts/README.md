@@ -77,8 +77,13 @@ charts.clear_lines("trade-12")
 - **The app has the last word.** After `lineMoved` the chart shows whatever price the app has set, so
   a refused move goes back by itself.
 - A line outside the visible prices keeps its label at that edge, with an arrow. The label can be dragged.
+- `start` and `end` (UTC seconds) limit a line to a stretch of time, and `label=False` leaves its label out.
 - Lines aren't drawings: the user can't delete, undo or restyle them, and they aren't saved in the layout.
 - Colors are `#rrggbb` or `@name` for a theme color. `Marker` puts a small mark at a time and price.
+
+`charts.show_range(symbol, start, end)` scrolls the charts of a symbol to a stretch of time, loading older bars
+if needed. `rangeShown` then says "", or why no chart could: "symbol" (none shows it) or "far" (too many bars
+since then). `charts.show_latest()` takes them back.
 
 The demo's `ideas.py` is a complete example.
 
@@ -131,6 +136,7 @@ A value may only use its own bar and earlier ones; the tests check that for ever
 
 - Daily and weekly bars carry the time they open (17:00 New York, as in fxt-journal), so Monday's bar
   is labelled Sunday. Monthly bars are calendar months and carry the first day of theirs.
+- A chart loads 3,000 bars at a time when it is scrolled back, and at most 20,000 (`PAGE` and `MOST` in `app.js`).
 - `ReplayFeed` holds a symbol's whole base history in memory.
 - On Heikin Ashi charts, Python indicators still use the real candles.
 

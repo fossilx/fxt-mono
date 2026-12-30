@@ -146,6 +146,14 @@ class ClosedStats:
         return self.profit / self.trades if self.trades else None
 
 
+def r_multiple(trade: Trade, first_stop: float | None) -> float | None:
+    """The result as a multiple of what was risked at first, by price, so without commission. None without a stop."""
+    risked = 0.0 if first_stop is None else (trade.price - first_stop) * trade.side.sign * trade.units
+    if risked <= 0:
+        return None
+    return sum((c.price - trade.price) * trade.side.sign * c.units for c in trade.closes) / risked
+
+
 def closed_stats(trades: Iterable[Trade]) -> ClosedStats:
     """`trades` in the order they were closed; open ones are left out."""
     done = [t for t in trades if not t.is_open]

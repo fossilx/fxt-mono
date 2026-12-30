@@ -22,7 +22,9 @@ class Line:
     style: Literal["solid", "dashed", "dotted"] = "solid"
     width: int = 1
     draggable: bool = False
-    start: int | None = None          # UTC seconds where it begins; None = the whole width
+    start: int | None = None          # UTC seconds where it begins; None = the left edge
+    end: int | None = None            # and where it ends; None = the right edge
+    label: bool = True                # without one, `text` isn't shown either
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +54,7 @@ class MarkGroup:
 
     def payload(self) -> dict[str, Any]:
         return {"group": self.name, "symbol": self.symbol,
-                "lines": [asdict(v) | {"start": _ms(v.start)} for v in self.lines],
+                "lines": [asdict(v) | {"start": _ms(v.start), "end": _ms(v.end)} for v in self.lines],
                 "markers": [asdict(m) | {"time": _ms(m.time)} for m in self.markers]}
 
 

@@ -270,6 +270,57 @@ def test_cancelling_an_order(ui):
     assert engine(ui).events[-1].note == "changed my mind" and not ui.s.noteBox
 
 
+def test_looking_back_at_a_trade(ui):
+    done = engine(ui).closed_trades
+    ui.click("allTrades")
+    assert len(ui.s.review.trades) == len(done) and ui.s.review.stats[0] == {"label": "Trades", "value": str(len(done)), "sign": 0}
+    trade = done[-1]
+    shown = []
+    ui.s.charts.rangeShown.connect(shown.append)
+    ui.click(f"closed{trade.id}")
+    ui.until(lambda: shown, what="the charts scrolled")
+    assert shown == [""] and ui.shows("tradeResult")
+    ui.wait(300)
+    assert ui.lines("chosen", "entry")
+    first, last = ui.js("(r => [r.from, r.to])(fxtWorkspace.cells()[0].chart.getVisibleRange())")
+    assert first <= trade.at and last < engine(ui).now + 40 * 4 * 3_600_000
+    ui.type("tagsField", "breakout,  London , breakout")
+    assert engine(ui).trade(trade.id).tags == ("breakout", "London")
+    opened = ui.s.review.history[0]
+    ui.click(f"note{opened['seq']}")
+    for c in "too early":
+        QTest.keyClick(ui.shell.window, c)
+    QTest.keyClick(ui.shell.window, Qt.Key.Key_Return)
+    ui.wait(200)
+    assert ui.s.review.history[0]["note"] == "too early"
+    ui.s.review.addNote("a lesson")
+    assert ui.s.review.history[-1]["note"] == "a lesson"
+    ui.click("back")
+    ui.type("tradeFilter", "london early")
+    assert [t["id"] for t in ui.s.review.trades] == [trade.id]
+    ui.s.review.setFilter("nothing like this")
+    assert ui.s.review.trades == [] == ui.s.review.stats
+    ui.s.review.setFilter("")
+    ui.click("back")
+    assert ui.shows("placeTrade") and not ui.lines("chosen", "entry")
+
+
+def test_a_trade_that_is_undone_while_shown(ui):
+    ui.wait(900)
+    ui.click("stepForward")
+    ui.settle()
+    before = ui.s._session.feed.cursor
+    ui.click("stepForward")
+    ui.settle()
+    ui.click("placeTrade")
+    trade = engine(ui).open_trades[-1]
+    ui.click(f"details{trade.id}")
+    assert ui.s.review.trade["open"] and ui.shows("tradeResult")
+    ui.s.player.rewind(before)
+    ui.settle()
+    assert ui.s.review.view == "" and ui.shows("placeTrade")
+
+
 def test_the_new_session_form_leaves_the_open_one_alone(ui):
     QTest.keyClick(ui.shell.window, Qt.Key.Key_N, Qt.KeyboardModifier.ControlModifier)
     ui.wait(300)

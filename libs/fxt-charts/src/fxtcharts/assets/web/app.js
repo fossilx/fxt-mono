@@ -139,9 +139,12 @@
         for (const c of state.charts) {
             const id = host.idOf(c.symbol);
             c.symbol = byId.has(id) || !missing ? nameOf(id) : missing;
+            c.bars = MOST;                                       // older layouts had less
         }
         return JSON.stringify(state);
     }
+    // Charts begin with one page of bars and get more when scrolled back, up to the limit.
+    const PAGE = 3000, MOST = 20000;
     let ws = null;
     let saved = opened(hello.layout, nameOf(hello.start.charts[0].symbol));
     const storage = {
@@ -166,7 +169,8 @@
         ws = new VelaWorkspace(el, {
             layout: layoutForGrid(rows, cols).id,
             ...start[0],
-            bars: 3000,
+            bars: MOST,
+            history: { mode: "paged", pageBars: PAGE },
             cells: Object.fromEntries(start.map((c, i) => [names[i], c])),
             providers: Object.fromEntries(Object.entries(sources).map(([name, symbols]) =>
                 [name, () => provider(name, symbols)])),
@@ -201,6 +205,8 @@
         const enlarged = ws.maximizedCell;                       // not part of the saved state
         saved = JSON.stringify(ws.getState());
         ws.destroy();
+        showing++;
+        widths.clear();
         listeners.clear();
         sharedBarStore.clear();
         el.replaceChildren();
@@ -218,6 +224,45 @@
     });
     host.on("reload", () => { reopen(); afterPaint(() => host.call("drawn")); });
     host.on("marks", marks.set);
+
+    // ---- scrolling to a stretch of time, and back
+    const barTime = tf => 60000 * (Number(tf) || { D: 1440, W: 10080, M: 43200 }[tf.slice(-1)]);
+    const widths = new Map();                                    // chart -> how much time it showed before
+    let showing = 0;
+    const soon = chart => new Promise(done => {                  // more history has come, or nothing happens
+        const finish = () => { clearTimeout(timer); if (typeof off === "function") off(); done(); };
+        const timer = setTimeout(finish, 1500);
+        const off = chart.on("history:progress", finish);
+    });
+    async function showRange(cell, { symbol, from, to }, run) {
+        const chart = cell.chart, bar = barTime(cell.timeframe);
+        const room = Math.max(0.25 * (to - from), 30 * bar), first = from - room;
+        const count = await host.request("count", { symbol, tf: TF[cell.timeframe] || cell.timeframe, start: first });
+        if (count > MOST || run !== showing) return false;
+        const before = chart.getVisibleRange();
+        if (!before) return false;
+        if (!widths.has(chart)) widths.set(chart, before.to - before.from);
+        for (let n = 0; n < MOST / PAGE + 2 && run === showing; n++) {
+            const more = soon(chart);
+            chart.setVisibleRange({ from: first, to: to + room });
+            if (chart.getVisibleRange()?.from <= from) break;    // it is loaded; else this made it load a page
+            await more;
+        }
+        return true;
+    }
+    host.on("range", async range => {
+        const run = ++showing, cells = ws.cells().filter(c => host.idOf(c.symbol) === range.symbol);
+        const shown = await Promise.all(cells.map(c => showRange(c, range, run).catch(() => false)));
+        if (run === showing) host.call("rangeAnswer", shown.some(Boolean) ? "" : cells.length ? "far" : "symbol");
+    });
+    host.on("latest", () => {
+        showing++;
+        for (const cell of ws.cells()) {
+            const width = widths.get(cell.chart), last = newest.get(keyOf(host.idOf(cell.symbol), cell.timeframe));
+            if (width && last) cell.chart.setVisibleRange({ from: last - width, to: last + 10 * barTime(cell.timeframe) });
+        }
+        widths.clear();
+    });
     host.on("shortcuts", () => ws.keymap.handleKeydown(new KeyboardEvent("keydown", { key: "?", shiftKey: true })));
     host.on("theme", theme => {
         host.theme = theme;

@@ -8,6 +8,7 @@ Item {
     id: root
     required property var session
     readonly property var player: session.player
+    readonly property var review: session.review
     function showShortcuts() { workspace.showShortcuts() }
 
     // The numbers of a trade or order that can be typed over, two in a row, and a button in the last place.
@@ -82,7 +83,10 @@ Item {
                 Layout.fillHeight: true
                 color: theme.c.surface
 
+                TradesView { visible: root.review.view === "list"; anchors { fill: parent; leftMargin: 1 } review: root.review }
+                TradeView { visible: root.review.view === "trade"; anchors { fill: parent; leftMargin: 1 } review: root.review; player: root.player }
                 Flickable {
+                    visible: root.review.view === ""
                     anchors { fill: parent; leftMargin: 1 }
                     contentHeight: panels.implicitHeight
                     clip: true
@@ -123,6 +127,7 @@ Item {
                                         Layout.fillWidth: true
                                         AppLabel { text: "from " + (trade.t.entry || ""); level: "caption"; font.family: theme.fonts.mono; Layout.fillWidth: true }
                                         AppLabel { text: trade.t.pips || ""; level: "caption"; font.family: theme.fonts.mono }
+                                        IconButton { objectName: "details" + trade.modelData; iconName: "history"; iconSize: 14; tip: "History and notes"; onClicked: root.review.openTrade(trade.modelData) }
                                     }
                                     AppLabel { objectName: "banked"; visible: text !== ""; text: trade.t.banked || ""; level: "caption" }
                                     ItemValues {
@@ -203,22 +208,15 @@ Item {
                             AppLabel { visible: root.session.closedTrades.length === 0; text: "No closed trades"; level: "muted" }
                             Repeater {
                                 model: root.session.closedTrades
-                                ColumnLayout {
-                                    id: done
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    spacing: 1
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        AppLabel { text: done.modelData.symbol + "  " + (done.modelData.side === "buy" ? "Buy" : "Sell"); Layout.fillWidth: true }
-                                        AppLabel {
-                                            text: done.modelData.profit
-                                            font.family: theme.fonts.mono
-                                            color: done.modelData.sign > 0 ? theme.c.positive : done.modelData.sign < 0 ? theme.c.negative : theme.c.text
-                                        }
-                                    }
-                                    AppLabel { text: done.modelData.at + "   " + done.modelData.size + "   " + done.modelData.reason; level: "caption"; Layout.fillWidth: true }
-                                }
+                                ClosedTrade { required property var modelData; t: modelData; onClicked: root.review.openTrade(t.id) }
+                            }
+                            AppButton {
+                                objectName: "allTrades"
+                                visible: root.session.closedTrades.length > 0
+                                Layout.fillWidth: true
+                                focusPolicy: Qt.NoFocus
+                                text: "All trades and statistics"
+                                onClicked: root.review.openList()
                             }
                         }
                     }

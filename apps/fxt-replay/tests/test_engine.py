@@ -251,3 +251,12 @@ def test_an_instruments_own_leverage():
     e.quotes["USDMXN"] = Quote(17.0, 17.01)
     e.open_trade("USDMXN", BUY, 10_000)
     assert e.open_stats().used_margin == 500
+
+
+def test_r_multiple():
+    from fxtreplay.trading import Close, Reason, Trade, r_multiple
+
+    closes = (Close(1, 50, 1.02, Reason.USER, 1, 0), Close(2, 50, 0.99, Reason.STOP, -0.5, 0))
+    t = Trade(1, "EURUSD", Side.BUY, 100, 1.0, 0, stop=0.995, closes=closes)
+    assert r_multiple(t, 0.99) == pytest.approx(0.5)              # +2 R on one half, -1 R on the other
+    assert r_multiple(t, None) is None and r_multiple(t, 1.01) is None

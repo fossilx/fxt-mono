@@ -116,8 +116,13 @@ undone is kept in the session file and can be viewed, but no longer counts.
 - **Pending orders:** edit or cancel from here; hidden when there are none
 - **Closed:** past trades and the "completed trades" figures
 
-Below the charts: step, play, speed, go to date. Selecting a trade shows its history of changes and
-notes, and its lines and markers on the charts.
+Below the charts: step, play, speed, go to date. Selecting a trade puts its history of changes
+and notes in place of the sidebar, and its lines and markers on the charts. A closed trade also scrolls the
+charts to its time; going back returns them to now. Notes and tags can be added and edited afterwards.
+
+The list of closed trades has a filter that looks for words in the symbol, direction, result (win or loss),
+way of closing, tags and notes. The statistics are about the trades it leaves. "R" is the result as a multiple
+of the first risk: the distance from the entry to the first stop, without commission.
 
 ## 6. Plugins
 
@@ -147,7 +152,7 @@ strategy in place of the user, so it must never depend on the interface.
 3. Home and session screens; market orders, lines, closing (done)
 4. Several sources in a session, source plugins, downloads (done)
 5. Limit and stop entries, trailing stops, partial closes, notes after a change (done)
-6. Closed trades, stats, trade history
+6. Closed trades, statistics, trade history, tags (done)
 7. Other kinds of plugins
 
 Trading other things than currency pairs needs contract sizes, and comes after those.

@@ -30,11 +30,12 @@ class ChartModel(QObject):
     lineClicked = Signal(str, str)           # group, line id
     activeChanged = Signal()                 # another chart was selected, or it changed symbol or timeframe
     busyChanged = Signal()
+    rangeShown = Signal(str)                 # the answer to show_range: "" or why no chart shows it, "symbol" or "far"
     failed = Signal(str)                     # something to tell the user
 
     # ---- between the model and the page
     reply = Signal(int, str)                 # request id, {"ok": true, "data"} or {"ok": false, "error"}
-    event = Signal(str, str)                 # "bars" | "reload" | "theme" | "marks" | "shortcuts", JSON
+    event = Signal(str, str)                 # "bars" | "reload" | "theme" | "marks" | "shortcuts" | "range" | "latest", JSON
     cursorShapeChanged = Signal(str)
 
     def __init__(self, feed: Feed, layout: str | None = None, start: StartLayout | None = None,
@@ -63,6 +64,15 @@ class ChartModel(QObject):
     def clear_lines(self, name: str) -> None:
         if self.service.marks.pop(name, None) is not None:
             self._send_group(name)
+
+    def show_range(self, symbol: str, start: int, end: int) -> None:
+        """Scroll every chart of `symbol` to a stretch of time (UTC seconds), with some room around it. Charts
+        with too many bars since then stay where they are. `rangeShown` follows."""
+        self.event.emit("range", json.dumps({"symbol": symbol, "from": start * 1000, "to": end * 1000}))
+
+    def show_latest(self) -> None:
+        """Take the charts that show_range moved back to the newest bar."""
+        self.event.emit("latest", "{}")
 
     def add_shortcut(self, keys: str, label: str, callback: Callable[[], None], category: str = "App") -> None:
         """A key that works while a chart has the focus ("shift+arrowright"). Call before the view loads."""
@@ -158,6 +168,10 @@ class ChartModel(QObject):
     @Slot(str, str)
     def clicked(self, name: str, line: str) -> None:
         self.lineClicked.emit(name, line)
+
+    @Slot(str)
+    def rangeAnswer(self, problem: str) -> None:
+        self.rangeShown.emit(problem)
 
     @Slot(str)
     def pageCursor(self, css: str) -> None:

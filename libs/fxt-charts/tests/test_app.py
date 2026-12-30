@@ -63,6 +63,27 @@ def test_first_run_layout(app):
     assert_matches_python(app)
 
 
+def test_scrolling_to_a_stretch_of_time(app):
+    answers = []
+    app.charts.rangeShown.connect(answers.append)
+    symbol = app.js("fxtWorkspace.cells()[0].symbol").split(":")[-1]
+    tf = app.js("fxtWorkspace.cells()[0].timeframe")
+    seen = "(r => [r.from, r.to])(fxtWorkspace.cells()[0].chart.getVisibleRange())"
+    before = app.js(seen)
+    bars = app.charts.service.feed.bars(symbol, {"D": "1D"}.get(tf, tf))
+    start = int(bars.time[-min(len(bars) - 50, 5000)])                            # beyond the first page
+    app.charts.show_range(symbol, start, start + 3600)
+    app.until(lambda: answers, what="scrolled")
+    now = app.js(seen)
+    assert answers == [""] and now[0] <= start * 1000 <= now[1] < before[1]
+    app.charts.show_latest()
+    app.wait(200)
+    assert app.js(seen)[1] == before[1]
+    app.charts.show_range("nothing", start, start)
+    app.until(lambda: len(answers) == 2, what="refused")
+    assert answers[1] == "symbol"
+
+
 def test_stepping(app):
     for step in ("1", "15", "240", "1D"):
         app.player.step = step

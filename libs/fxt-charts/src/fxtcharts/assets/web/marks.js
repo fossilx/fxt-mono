@@ -89,11 +89,16 @@ window.createMarks = host => {
                 const y = Math.max(top + LABEL / 2 + 2, Math.min(bottom - LABEL / 2 - 2, at));
                 const i = line.start === null ? -1 : barIndex(bars, line.start);
                 const x = i < 0 ? 0 : Math.max(0, coords.logicalToX(i));
-                if (x < w) view.spots.push({ name, line, price, off, y: off ? y : at, x, labelY: y });
+                const last = line.end === null ? bars.length : barIndex(bars, line.end);
+                const x2 = line.end === null ? w : Math.min(w, coords.logicalToX(last));
+                if (x >= w || x2 < 0 || last < 0) continue;
+                if (off && (!line.label || line.end !== null)) continue;
+                view.spots.push({ name, line, price, off, y: off ? y : at, x, x2: Math.max(x + 1, x2), labelY: y });
             }
         }
         // Labels sit at the right; push them apart where lines are close.
-        const spots = view.spots.sort((a, b) => a.y - b.y);
+        view.spots.sort((a, b) => a.y - b.y);
+        const spots = view.spots.filter(s => s.line.label);
         for (let n = 1; n < spots.length; n++)
             spots[n].labelY = Math.max(spots[n].labelY, spots[n - 1].labelY + LABEL + 2);
         const over = spots.length ? spots[spots.length - 1].labelY + LABEL / 2 + 1 - bottom : 0;
@@ -107,7 +112,7 @@ window.createMarks = host => {
 
         const hot = drag && drag.view === view ? drag : args.cursor && hit(view, args.cursor.x, args.cursor.y);
         const isActive = s => hot && hot.name === s.name && hot.line.id === s.line.id && s.line.draggable;
-        for (const s of spots) {                                 // all lines first, so none crosses a label
+        for (const s of view.spots) {                            // all lines first, so none crosses a label
             if (s.off) continue;
             g.strokeStyle = color(s.line.color);
             g.lineWidth = s.line.width + (isActive(s) ? 1 : 0);
@@ -115,7 +120,7 @@ window.createMarks = host => {
             const y = Math.round(s.y) + (g.lineWidth % 2 ? 0.5 : 0);
             g.beginPath();
             g.moveTo(s.x, y);
-            g.lineTo(w, y);
+            g.lineTo(s.x2, y);
             g.stroke();
         }
         g.setLineDash([]);
@@ -124,7 +129,7 @@ window.createMarks = host => {
             g.strokeStyle = c;
             const text = [s.off, s.line.text, s.price.toFixed(digits)].filter(Boolean).join("  ");
             const width = g.measureText(text).width + 16 + (s.line.draggable ? 10 : 0);
-            const left = w - width - 8, y0 = s.labelY - LABEL / 2;
+            const left = Math.max(0, Math.min(w - width - 8, s.x2 === w ? w : s.x2 + 8)), y0 = s.labelY - LABEL / 2;
             s.label = { x: left, y: y0, w: width, h: LABEL };
             g.fillStyle = theme.background;
             g.beginPath();
@@ -195,7 +200,7 @@ window.createMarks = host => {
         const onLabel = s => s.label && x >= s.label.x && x <= s.label.x + s.label.w && y >= s.label.y && y <= s.label.y + s.label.h;
         let best = null;
         for (const s of view.spots) {
-            const far = onLabel(s) ? -1 : x >= s.x && !s.off ? Math.abs(y - s.y) : Infinity;
+            const far = onLabel(s) ? -1 : x >= s.x && x <= s.x2 && !s.off ? Math.abs(y - s.y) : Infinity;
             if (far <= GRAB && (!best || far < best.far || (far === best.far && s.line.draggable))) best = { ...s, far, view };
         }
         return best;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import UTC, datetime
 
 from ..sessions import ReplaySession
 from ..sources import SymbolInfo
@@ -79,31 +80,64 @@ def _changed(session: ReplaySession, symbol: str, new: dict) -> str:
 
 
 def event_text(session: ReplaySession, event: Event) -> str:
-    """One line for the list of what a rewind would undo."""
-    item, symbol, new = "", "", event.new
+    """One line for the list of what a rewind would undo, and for the note box."""
     if event.trade is not None:
         t = session.engine.trade(event.trade)
         symbol, item = t.symbol, f"{symbol_name(t.symbol)} {t.side}"
-    elif event.order is not None:
+    else:
         o = next(e.new for e in session.engine.history(order=event.order) if e.kind is Kind.ORDER_PLACED)
         symbol, item = o["symbol"], f"{symbol_name(o['symbol'])} {o['side']} {o['type']} order"
+    if event.kind in (Kind.TRADE_CHANGED, Kind.ORDER_CHANGED):
+        item += ":"
+    return f"{item} {_what(session, symbol, event)}"
+
+
+def _what(session: ReplaySession, symbol: str, event: Event) -> str:
+    new = event.new
     match event.kind:
         case Kind.TRADE_OPENED:
-            what = f"opened, {size_text(new['units'])}" + (" (its order was filled)" if event.order else "")
+            return f"opened, {size_text(new['units'])}" + (" (its order was filled)" if event.order else "")
         case Kind.TRADE_CLOSED:
-            what = {"stop": "closed at its stop", "target": "closed at its target"}.get(new.get("reason"), "closed")
-            if new["units"] < t.units:
-                what += f", {size_text(new['units'])} of {size_text(t.units)}"
-        case Kind.TRADE_CHANGED:
-            item, what = item + ":", _changed(session, symbol, new)
+            what = {"stop": "closed at its stop", "target": "closed at its target"}.get(new["reason"], "closed")
+            units = session.engine.trade(event.trade).units
+            return what + (f", {size_text(new['units'])} of {size_text(units)}" if new["units"] < units else "")
+        case Kind.TRADE_CHANGED | Kind.ORDER_CHANGED:
+            return _changed(session, symbol, new)
+        case Kind.TRADE_TRAILED:
+            return f"stop trailed to {price_text(session.data.symbols[symbol], new['stop'])}"
         case Kind.ORDER_PLACED:
-            what = "placed"
-        case Kind.ORDER_CHANGED:
-            item, what = item + ":", _changed(session, symbol, new)
+            return "placed"
         case Kind.ORDER_CANCELLED:
-            what = "cancelled"
+            return "cancelled"
         case Kind.TAGS:
-            what = "tags changed"
-        case _:
-            what = "note added"
-    return f"{item} {what}".strip()
+            return "tags: " + (", ".join(new["tags"]) or "none")
+    return "note added"
+
+
+def history_text(session: ReplaySession, symbol: str, event: Event) -> str:
+    """One line in the history of a trade, where it is clear which trade it is about."""
+    info, new = session.data.symbols[symbol], event.new
+    if event.kind is Kind.NOTE:
+        return "Note"
+    what = _what(session, symbol, event)
+    if event.kind is Kind.ORDER_PLACED:
+        what = f"{new['side']} {new['type']} order placed, {size_text(new['units'])}"
+    if event.kind in (Kind.ORDER_PLACED, Kind.TRADE_OPENED):
+        what += f" at {price_text(info, new['price'])}"
+        what += "".join(f", {k} {price_text(info, new[k])}" for k in ("stop", "target") if new[k] is not None)
+        if new["trail"] is not None:
+            what += f", trailing by {pips_text(session, symbol, new['trail'])} pips"
+    elif event.kind is Kind.TRADE_CLOSED:
+        what += f" at {price_text(info, new['price'])}, {money(new['profit'], signed=True)}"
+    return what[0].upper() + what[1:]
+
+
+def time_text(ms: int) -> str:
+    return f"{datetime.fromtimestamp(ms / 1000, UTC):%a %d %b %Y %H:%M}"
+
+
+def duration_text(ms: int) -> str:
+    minutes = ms // 60_000
+    days, hours, minutes = minutes // 1440, minutes // 60 % 24, minutes % 60
+    parts = [f"{n} {unit}" for n, unit in ((days, "d"), (hours, "h"), (minutes, "min")) if n]
+    return " ".join(parts[:2]) or "under a minute"

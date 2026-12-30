@@ -43,6 +43,7 @@ class ChartService:
         self.watched: set[tuple[str, str]] = set()          # (symbol, timeframe) on screen
         self._methods: dict[str, Callable[..., Any]] = {
             "hello": self.hello, "bars": self.bars, "watch": self.watch, "indicator": self.indicator,
+            "count": self.count,
         }
 
     def _usable(self, start: StartLayout) -> StartLayout:
@@ -85,6 +86,10 @@ class ChartService:
              limit: int | None = None) -> list[list[float]]:
         """Bars opening between `start` and `end` (ms); never past the feed's cursor."""
         return self.feed.bars(symbol, tf, _seconds(start), _seconds(end), limit).rows()
+
+    def count(self, symbol: str, tf: str, start: int) -> int:
+        """How many bars there are from `start` (ms) until now."""
+        return len(self.feed.bars(symbol, tf, _seconds(start)))
 
     def watch(self, series: list[list[str]]) -> None:
         """Replace the list of [symbol, timeframe] pairs that get updates."""

@@ -14,12 +14,11 @@ from fxtcharts import ChartModel, Line, Marker
 from ..sessions import ReplaySession, SessionSpec
 from ..trading import LOT, Kind, Order, Reason, Trade, TradeEngine, TradingError
 from .player import Player
+from .review import REASONS, Review
 from .text import (
     event_text, lots_text, money, pips, pips_text, price_text, read_number, read_units, size_text, symbol_name,
 )
 from .ticket import GROUP, Ticket
-
-REASONS = {Reason.USER: "closed", Reason.STOP: "stop", Reason.TARGET: "target"}
 
 
 def _units(item: Trade | Order) -> int:
@@ -53,7 +52,10 @@ class SessionBridge(QObject):
         self._seen = session.engine.next_id      # events from here on are news
         self._asked: dict[str, Any] = {}         # the change that the note box is about
         self._warned = session.warning           # HomeBridge shows this one, once the screen is there
+        self._review = Review(session, self._charts, self)
         self._ticket.failed.connect(self.message)
+        self._review.message.connect(self.message)
+        self._charts.lineClicked.connect(self._line_clicked)
         self._charts.layoutChanged.connect(session.file.save_layout)
         self._charts.lineDragged.connect(self._line_dragged)
         self._charts.lineMoved.connect(self._line_moved)
@@ -93,6 +95,7 @@ class SessionBridge(QObject):
             self.tradesChanged.emit()
         self.changed.emit()
         self._ticket.refresh()
+        self._review.refresh()
         if self._session.warning and self._session.warning != self._warned:
             self._warned = self._session.warning
             self.message.emit(self._warned)
@@ -199,6 +202,10 @@ class SessionBridge(QObject):
         elif (item := self._item_of(group)) is not None:                   # nothing is changed yet
             shown = replace(item, **self._moved_to(item, line, price))
             self._draw_trade(shown) if isinstance(item, Trade) else self._draw_order(shown)
+
+    def _line_clicked(self, group: str, line: str) -> None:
+        if isinstance(item := self._item_of(group), Trade):
+            self._review.openTrade(item.id)
 
     def _line_moved(self, group: str, line: str, price: float) -> None:
         if group == GROUP:
@@ -325,6 +332,10 @@ class SessionBridge(QObject):
     def ticket(self) -> QObject:
         return self._ticket
 
+    @Property(QObject, constant=True)
+    def review(self) -> QObject:
+        return self._review
+
     @Property(str, constant=True)
     def slug(self) -> str:
         return self._session.spec.slug
@@ -401,9 +412,9 @@ class SessionBridge(QObject):
     def closedTrades(self) -> list:
         """The latest ones first."""
         out = []
-        for t in reversed(self._session.engine.closed_trades[-50:]):
+        for t in reversed(self._session.engine.closed_trades[-5:]):
             last = t.closes[-1]
-            out.append({"symbol": symbol_name(t.symbol), "side": t.side.value, "size": size_text(t.units),
+            out.append({"id": t.id, "symbol": symbol_name(t.symbol), "side": t.side.value, "size": size_text(t.units),
                         "reason": REASONS[last.reason] + (", ambiguous" if t.ambiguous else ""),
                         "at": f"{datetime.fromtimestamp(last.at / 1000, UTC):%d %b %H:%M}",
                         "profit": money(t.realized, signed=True), "sign": (t.realized > 0) - (t.realized < 0)})

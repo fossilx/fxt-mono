@@ -1,6 +1,6 @@
 # fxt-replay: notes for Claude
 
-Read `SPEC.md` first and use its words. Built so far: everything up to step 5 of its section 8. `pixi run app` starts it.
+Read `SPEC.md` first and use its words. Built so far: everything up to step 6 of its section 8. `pixi run app` starts it.
 
 ```
 src/fxtreplay/trading/     no Qt, no files, no charts, no other fxt- package
@@ -25,6 +25,7 @@ src/fxtreplay/app.py       ReplayApp: what the home screen does with sources and
 src/fxtreplay/qt/
     main.py       builds the window; home.py: `home` in QML, holds the open session
     session.py    SessionBridge: trades, orders and account for QML, their lines on the charts, the note box
+    review.py     looking back: the list of closed trades, its statistics, one trade with its history
     download.py   runs ReplayApp.prepare in a thread, for the bar at the top
     ticket.py     the order being prepared, with its draft lines; player.py: the clock's controls
     text.py       how prices, sizes and money are written
