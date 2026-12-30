@@ -71,6 +71,10 @@ class SessionBridge(QObject):
     def spec(self) -> SessionSpec:
         return self._session.spec
 
+    def restartCharts(self) -> None:
+        self._player.pause()
+        self._charts.restart()
+
     def shut(self) -> None:
         self._charts.layoutChanged.disconnect(self._session.file.save_layout)
         self._charts.close()

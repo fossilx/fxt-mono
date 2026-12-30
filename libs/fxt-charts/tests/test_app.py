@@ -151,6 +151,12 @@ def test_theme_follows_the_shell(app):
     app.wait(400)
     assert app.js("fxtWorkspace.cell('c1').chart.renderer.getConfig()") is not None
     assert app.js("getComputedStyle(document.body).backgroundColor") == "rgb(244, 245, 247)"
+    chosen = "getComputedStyle(document.querySelector('.vela-cell')).getPropertyValue('--vela-selected-bg').trim().toLowerCase()"
+    assert app.js(chosen) == app.shell.theme.c["accent"].lower()
+    box = """(() => { const e = document.createElement('i'); e.dataset.slot = 'checkbox'; e.dataset.state = 'checked';
+        document.querySelector('.vela-cell').append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return c })()"""
+    accent = app.shell.theme.c["accent"].lstrip("#")
+    assert app.js(box) == "rgb({}, {}, {})".format(*bytes.fromhex(accent))
     app.shell.prefs.set("appearance", "theme_id", "dark")
 
 

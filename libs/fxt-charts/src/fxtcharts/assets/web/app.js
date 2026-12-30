@@ -92,7 +92,10 @@
     const chartTheme = t => ({
         background: t.chart.background, textColor: t.chart.text, gridColor: t.chart.grid, borderColor: t.colors.border,
         upColor: t.chart.upCandle, downColor: t.chart.downCandle, fontFamily: `"${t.font}", sans-serif`,
-        ui: { accent: t.colors.accent, tokens: { bg: t.colors.surface } },       // the toolbars look like the app
+        ui: { accent: t.colors.accent, tokens: {
+            bg: t.colors.surface,                                                 // the toolbars look like the app
+            "selected-bg": t.colors.accent, "selected-fg": t.colors.accentText,   // checked boxes, main buttons: white otherwise
+        } },
     });
     // The library saves every color with a layout. Remember which theme they came from (`from`), so a layout
     // opened in another theme gets its colors, except for those the user picked.
@@ -124,16 +127,26 @@
     // ---- the workspace
     // Layouts always name the source, so a chart can't turn into another one that has the same symbol.
     // `missing` is for charts of an instrument that the feed no longer has.
+    const absent = [];                                           // indicators that are gone, with the settings the library drops
     function opened(layout, missing) {
         try {
             const state = JSON.parse(layout);
             rethemed(state, state.theme);
+            for (const c of state.charts) for (const n of c.indicators?.natives ?? [])
+                if (n.type?.startsWith("fxt.") && !hello.indicators.some(i => "fxt." + i.id === n.type)) absent.push([c.id, n]);
             delete state.theme;
             return named(state, missing);
         } catch (e) { return layout; }
     }
     function toSave(layout) {
-        try { return named({ ...JSON.parse(layout), theme: chartTheme(host.theme) }); } catch (e) { return layout; }
+        try {
+            const state = JSON.parse(layout), left = [...absent];
+            for (const c of state.charts) if (c.indicators?.natives) c.indicators.natives = c.indicators.natives.map(n => {
+                const at = left.findIndex(([id, old]) => id === c.id && old.type === n);
+                return at < 0 ? n : left.splice(at, 1)[0][1];
+            });
+            return named({ ...state, theme: chartTheme(host.theme) });
+        } catch (e) { return layout; }
     }
     function named(state, missing) {
         for (const c of state.charts) {
@@ -254,6 +267,10 @@
         const run = ++showing, cells = ws.cells().filter(c => host.idOf(c.symbol) === range.symbol);
         const shown = await Promise.all(cells.map(c => showRange(c, range, run).catch(() => false)));
         if (run === showing) host.call("rangeAnswer", shown.some(Boolean) ? "" : cells.length ? "far" : "symbol");
+    });
+    host.on("restart", () => {
+        host.call("saveLayout", toSave(JSON.stringify(ws.getState())));
+        host.call("readyToRestart");
     });
     host.on("latest", () => {
         showing++;

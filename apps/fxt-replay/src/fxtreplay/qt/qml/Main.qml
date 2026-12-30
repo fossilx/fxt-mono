@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Layouts
 import FxtShell
 
 // Shows the home screen, or the open session.
@@ -16,6 +17,12 @@ Item {
             AppMenuSeparator {}
             AppMenuItem { action: win.actions.preferences }
             AppMenuItem { action: win.actions.quit }
+        }
+        AppMenu {
+            title: "Plugins"                 // no Alt letters here either: the charts use them
+            Action { text: "&New indicator…"; enabled: win.modalStack.length === 0; onTriggered: indicatorDialog.start() }
+            Action { text: "&Reload plugins"; shortcut: "F5"; enabled: win.modalStack.length === 0; onTriggered: home.reloadPlugins() }
+            Action { text: "&Open plugins folder"; onTriggered: home.openPluginsFolder() }
         }
         AppMenu {
             title: "Help"                    // no Alt letter: Alt+H draws a horizontal line on a chart
@@ -50,5 +57,29 @@ Item {
 
     DownloadBar { id: downloadBar; anchors { left: parent.left; right: parent.right; top: parent.top } }
     HomeScreen { id: homeScreen; anchors { fill: parent; topMargin: downloadBar.height } visible: !root.inSession }
+    Modal {
+        id: indicatorDialog
+        property string problem: ""
+        function start() { problem = ""; indicatorName.text = ""; open(); indicatorName.forceActiveFocus() }
+        function make() {
+            problem = home.newIndicator(indicatorName.text)
+            if (!problem) close()
+        }
+        title: "New indicator"
+        width: Math.min(460, parent ? parent.width - 80 : 460)
+        AppLabel {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            level: "muted"
+            text: "This writes a working example to your plugins folder and opens it. Change it as you like, then press F5 here."
+        }
+        AppTextField { id: indicatorName; objectName: "indicatorName"; Layout.fillWidth: true; placeholderText: "Its name"; onAccepted: indicatorDialog.make() }
+        AppLabel { visible: text !== ""; text: indicatorDialog.problem; color: theme.c.negative; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        footer: [
+            Item { Layout.fillWidth: true },
+            AppButton { text: "Cancel"; subtle: true; onClicked: indicatorDialog.close() },
+            AppButton { objectName: "makeIndicator"; text: "Create"; primary: true; onClicked: indicatorDialog.make() }
+        ]
+    }
     Loader { id: screen; objectName: "sessionLoader"; anchors.fill: parent }
 }

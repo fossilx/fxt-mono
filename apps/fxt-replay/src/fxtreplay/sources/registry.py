@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
 from ..names import free_slug, slugify, write_text
-from ..plugins import load_plugins
+from ..plugins import LoadedPlugin, load_plugins
 from .base import Source, SourceConfig, SourceError, SourceType
 from .lake import default_lake
 
@@ -23,14 +22,15 @@ class Sources:
         self.cache = cache or path.parent / "cache"
         self.warning: str | None = None
         self.types: dict[str, SourceType] = {}
-        self.plugins = load_plugins(plugins)
-        for n, p in enumerate(self.plugins):
-            try:
-                for t in p.plugin.source_types() if p.plugin else ():
-                    self.register(t)
-            except Exception as exc:                        # a plugin's own code
-                self.plugins[n] = replace(p, problem=f"{type(exc).__name__}: {exc}")
+        self.plugins: list[LoadedPlugin] = []
+        self._folder = plugins
+        self.load_plugins()
         self._configs = self._load()
+
+    def load_plugins(self) -> None:
+        """Again, for what changed in the folder. Sources that are open go on with what they have."""
+        self.plugins = load_plugins(self._folder, self.plugins)
+        self.types = {t.id: t for p in self.plugins for t in p.source_types}
 
     def register(self, source_type: SourceType) -> None:
         if source_type.id in self.types:

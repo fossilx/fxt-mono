@@ -8,6 +8,14 @@
     #workspace { position: absolute; inset: 0; }
     #workspace, #workspace > * { outline: none; }                /* keyboard focus sits on the whole workspace */
     .vela-cell { --vela-bg: var(--chart-bg); }                   /* behind a chart's legend; the toolbars use the app's color */
+    /* Checked boxes and badges are in the color of bright text, whatever the theme's selected color is (app.js). */
+    [data-slot=checkbox][data-state=checked],
+    [data-slot~=dropdown-menu-item]:is([data-checked], [data-checkmark]) [data-slot~=dropdown-menu-badge]:not(:empty),
+    .vela-dtb-item[data-selected='1'] .vela-dtb-badge:not(:empty) {
+        background: var(--vela-selected-bg) !important;
+        border-color: var(--vela-selected-bg) !important;
+        color: var(--vela-selected-fg) !important;
+    }
 </style>
 </head>
 <body>

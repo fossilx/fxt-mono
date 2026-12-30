@@ -28,7 +28,7 @@ class Download(QObject):
         self._work = work
         self._stop = threading.Event()
         self._progress.connect(self._moved)
-        self._ended.connect(self.finished)
+        self._ended.connect(self._finish)
 
     def start(self) -> None:
         # A daemon, so that a plugin that hangs can't keep the app from closing.
@@ -45,6 +45,11 @@ class Download(QObject):
             self.done, self.text = done, text
             self.changed.emit()
 
+    @Slot()
+    def _finish(self) -> None:
+        self.cancelled = self.cancelled or self.stopping       # too late to save any time, but still a no
+        self.finished.emit()
+
     # ---- in the other thread
 
     def _report(self, done: float, text: str) -> None:
@@ -55,7 +60,6 @@ class Download(QObject):
     def _run(self) -> None:
         try:
             self.problems = self._work(self._report)
-            self.cancelled = self._stop.is_set()               # too late to save any time, but still a no
         except Cancelled:
             self.cancelled = True
         except SourceError as exc:

@@ -1,6 +1,6 @@
 # fxt-replay: notes for Claude
 
-Read `SPEC.md` first and use its words. Built so far: everything up to step 6 of its section 8. `pixi run app` starts it.
+Read `SPEC.md` first and use its words. Built so far: everything up to step 6 of its section 8, and indicator plugins. `pixi run app` starts it.
 
 ```
 src/fxtreplay/trading/     no Qt, no files, no charts, no other fxt- package
@@ -14,7 +14,8 @@ src/fxtreplay/sources/     where prices come from; no Qt
     download.py   DownloadSource: cache, progress and stopping for any source that fetches its prices
     lake.py       the fxt lake; synthetic.py: made-up prices; dukascopy.py: an example of a download plugin
     registry.py   Sources: the types, and the user's configured sources (one JSON file)
-src/fxtreplay/plugins.py   Plugin, and the loader; the app's own sources go through it too
+src/fxtreplay/plugins.py   Plugin, and the loader; the app's own sources go through it too. PLUGINS.md is the user's guide
+src/fxtreplay/examples/    trend_band.py: what "New indicator" copies; `new_indicator` replaces its id and names
 src/fxtreplay/sessions/    no Qt
     spec.py       SessionSpec: what the user chooses when creating one
     file.py       SessionFile: the `.fxr` SQLite file

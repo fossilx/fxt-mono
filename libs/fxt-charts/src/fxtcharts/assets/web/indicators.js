@@ -46,9 +46,14 @@ window.registerPythonIndicators = (host, specs) => {
                     id: this.spec.id, symbol: host.idOf(ctx.symbol), tf: ctx.timeframe,
                     params: this.inputs, start, end, since: fresh ? null : this.held.last });
             } catch (e) {
-                if (run === this.run) host.call("pageError", `${this.spec.title}: ${e.message}`);
+                // A mistake in it comes back with every bar: tell it once.
+                if (run === this.run && this.failure !== e.message) {
+                    this.failure = e.message;
+                    host.call("pageError", `${this.spec.title}: ${e.message}`);
+                }
                 return;
             }
+            this.failure = "";
             if (run !== this.run || !this.ctx) return;           // settings or market changed meanwhile
             if (fresh) this.held = { start, last: start, rows: new Map() };
             const keys = this.spec.plots.map(p => p.key);
@@ -92,7 +97,7 @@ window.registerPythonIndicators = (host, specs) => {
     for (const spec of specs) {
         registerNativeIndicator({
             type: "fxt." + spec.id,
-            title: spec.title + " (Python)",                     // the library has its own of most of these
+            title: spec.title + (spec.added ? "" : " (Python)"), // the library has its own of most of these
             shortTitle: spec.short,
             paneHint: spec.overlay ? "price" : "new",
             overlay: spec.overlay,

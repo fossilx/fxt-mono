@@ -10,8 +10,10 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 
+from fxtcharts.indicators import catalog, run
+from fxtcharts.indicators.checks import _sample
 from fxtreplay.app import ReplayApp
-from fxtreplay.plugins import load_plugins
+from fxtreplay.plugins import PluginError, load_plugins
 from fxtreplay.sources import Cancelled, SourceError, Wanted
 from fxtreplay.trading import Side, TradingError
 
@@ -58,6 +60,82 @@ def test_a_bad_plugin_is_left_out_with_a_reason(tmp_path):
     assert "already" in found["b.py"].problem and "'nope_not_here'" in found["c.py"].problem
     assert "ZeroDivisionError" in found["d.py"].problem and "plugin = " in found["e.py"].problem
     assert "version 99" in found["f.py"].problem and "_skip.py" not in found
+
+
+INDICATOR = """
+import numpy as np
+from fxtcharts.indicators import Indicator, Plot
+class {name}(Indicator):
+    id, title, short = "{id}", "{name}", "{name}"
+    plots = (Plot("a", "A", "#ffffff"),)
+    @staticmethod
+    def compute(bars, p):
+        {body}
+"""
+
+
+def indicator(folder, name="Mine", body="return {'a': bars.close * 2}", id="mine"):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name.lower()}.py").write_text(INDICATOR.format(name=name, id=id, body=body))
+
+
+def ids():
+    return {i["id"] for i in catalog() if i["added"]}
+
+
+def test_indicator_plugins(tmp_path):
+    folder = tmp_path / "config/plugins"
+    indicator(folder)
+    app = ReplayApp(tmp_path / "config", tmp_path / "data")
+    assert ids() == {"mine"}
+    indicator(folder, body="return {'a': bars.close * 3}")          # the same length, within the same second
+    app.reload_plugins()
+    bars = _sample()
+    assert np.allclose(run("mine", {}, bars)["a"], bars.close * 3)
+    indicator(folder, body="return {'a': bars.close / nothing}")
+    app.reload_plugins()
+    problem = app.sources.plugins[-1].problem
+    assert "Mine: NameError" in problem and "(mine.py, line 9)" in problem
+    assert np.allclose(run("mine", {}, bars)["a"], bars.close * 3)  # the last version that worked
+    app.reload_plugins()
+    assert ids() == {"mine"}                                        # still
+    (folder / "mine.py").unlink()
+    app.reload_plugins()
+    assert ids() == set() and not list(folder.iterdir())            # and no compiled copies left there
+
+
+@pytest.mark.parametrize("body, problem", [
+    ("return {'b': bars.close}", "nothing for the plot 'a'"),
+    ("return bars.close", "dict"),
+    ("return {'a': bars.close[1:]}", "one value per bar"),
+    ("return {'a': ['x'] * len(bars)}", "aren't all numbers"),
+    ("return {'a': np.append(bars.close[1:], np.nan)}", "looks ahead"),
+    ("return {'a': bars.close / bars.close.max(initial=1)}", "looks ahead"),
+    ("return {'a': np.full(len(bars), bars.close[0])}", "IndexError"),       # no bars yet
+    ("return {'a': = 1}", "Line 9 of mine.py isn't valid Python"),
+])
+def test_mistakes_in_an_indicator(tmp_path, body, problem):
+    indicator(tmp_path, body=body)
+    p = load_plugins(tmp_path)[-1]
+    assert p.plugin is None and problem in p.problem
+
+
+def test_indicator_ids_are_unique(tmp_path):
+    indicator(tmp_path, "A", id="sma")
+    indicator(tmp_path, "B")
+    indicator(tmp_path, "C")
+    a, b, c = load_plugins(tmp_path)[3:]
+    assert "'sma'" in a.problem and b.problem is None and "'mine'" in c.problem
+
+
+def test_new_indicator_from_the_example(tmp_path):
+    app = ReplayApp(tmp_path / "config", tmp_path / "data")
+    first, second = app.new_indicator('My "best" one'), app.new_indicator('My "best" one')
+    app.reload_plugins()
+    assert (first.name, second.name) == ("my_best_one.py", "my_best_one_2.py")
+    assert ids() == {"my-best-one", "my-best-one-2"} and not [p for p in app.sources.plugins if p.problem]
+    with pytest.raises(PluginError):
+        app.new_indicator(" ")
 
 
 # ---------------------------------------------------------------- downloading

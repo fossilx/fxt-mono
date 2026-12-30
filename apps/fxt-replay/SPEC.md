@@ -126,9 +126,14 @@ of the first risk: the distance from the entry to the first stop, without commis
 
 ## 6. Plugins
 
-A Python file or package in the plugins folder, as in fxt-journal. A plugin can add source types; later
-also indicators, themes and strategies. A plugin that fails to load is reported and skipped. The app's own
-sources are plugins too.
+A Python file or package in the plugins folder, as in fxt-journal. A plugin can add source types and
+indicators; later also themes and strategies. The app's own sources are plugins too. `PLUGINS.md` is the guide.
+
+- A file with only indicator classes is a plugin as it is.
+- Indicators are tried out on made-up prices when they load. One that changes earlier values when new bars
+  arrive is refused, because it would show the future.
+- A plugin that fails to load is reported and skipped, or stays at the version that last worked.
+- Plugins can be reloaded without a restart. The charts keep their layout.
 
 ## 7. Code layout
 
@@ -153,7 +158,7 @@ strategy in place of the user, so it must never depend on the interface.
 4. Several sources in a session, source plugins, downloads (done)
 5. Limit and stop entries, trailing stops, partial closes, notes after a change (done)
 6. Closed trades, statistics, trade history, tags (done)
-7. Other kinds of plugins
+7. Other kinds of plugins: indicators (done), themes, strategies
 
 Trading other things than currency pairs needs contract sizes, and comes after those.
 

@@ -9,7 +9,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from .names import slugify
+from fxtcharts.indicators import catalog, set_added
+
+from .names import free_slug, slugify
+from .plugins import PluginError
 from .sessions import (
     ChartChoice, ReplaySession, SessionError, SessionFolder, SessionSpec, SourceUse, symbol_id,
 )
@@ -17,13 +20,41 @@ from .sessions.data import SessionData, wanted
 from .sources import Cancelled, Report, Source, SourceConfig, SourceError, Sources, SymbolInfo
 from .trading import Instrument, conversion_symbols, missing_rates
 
+EXAMPLE = Path(__file__).parent / "examples" / "trend_band.py"
+
 
 class ReplayApp:
     def __init__(self, config_dir: Path, data_dir: Path):
         self.plugins_dir = config_dir / "plugins"
         self.sources = Sources(config_dir / "sources.json", self.plugins_dir, data_dir / "cache")
+        self._use_indicators()
         self.sessions = SessionFolder(data_dir / "sessions")
         self._symbols: dict[str, tuple[SourceConfig, list[SymbolInfo]]] = {}      # for search()
+
+    # ------------------------------------------------------------------ plugins
+
+    def _use_indicators(self) -> None:
+        set_added(i for p in self.sources.plugins for i in p.indicators)
+
+    def reload_plugins(self) -> None:
+        self.sources.load_plugins()
+        self._use_indicators()
+        self._symbols.clear()
+
+    def new_indicator(self, title: str) -> Path:
+        """Write a plugin to start from: the example, under this title. Raises OSError or PluginError."""
+        title = " ".join(title.replace('"', "'").replace("\\", "").split())
+        if not title:
+            raise PluginError("Give the indicator a name.")
+        used = {i["id"] for i in catalog()}
+        self.plugins_dir.mkdir(parents=True, exist_ok=True)
+        indicator_id = free_slug(title, used | {p.stem.replace("_", "-") for p in self.plugins_dir.iterdir()})
+        text = EXAMPLE.read_text(encoding="utf-8")
+        for old, new in (('"trend-band"', f'"{indicator_id}"'), ('"Trend band"', f'"{title}"'), ('"Band"', f'"{title}"')):
+            text = text.replace(old, new)
+        file = self.plugins_dir / f"{indicator_id.replace('-', '_')}.py"
+        file.write_text(text, encoding="utf-8")
+        return file
 
     # ------------------------------------------------------------------ sources
 

@@ -90,6 +90,27 @@ def test_bad_parameters_fall_back(bars):
     assert warmup("sma", {"length": "x"}) == 20
 
 
+@pytest.mark.parametrize("indicator_id", IDS)
+def test_bundled_ones_pass_the_check(indicator_id):
+    indicators.check(indicators.get(indicator_id))
+
+
+def test_added_ones_are_replaced_as_a_set(bars):
+    def make(name):
+        class Mine(indicators.Indicator):
+            id = title = short = name
+            plots = (indicators.Plot("a", "A", "#ffffff"),)
+            compute = staticmethod(lambda bars, p: {"a": [float("inf")] * len(bars)})
+        return Mine
+
+    indicators.set_added([make("one"), make("two")])
+    indicators.set_added([make("two")])
+    assert [c["id"] for c in indicators.catalog() if c["added"]] == ["two"]
+    assert np.isinf(indicators.run("two", {}, bars)["a"]).all()
+    indicators.set_added([])
+    assert [c["id"] for c in indicators.catalog()] == IDS
+
+
 def test_register_checks_names():
     with pytest.raises(ValueError, match="nope"):
         @indicators.register

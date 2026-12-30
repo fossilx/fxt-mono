@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from ..core.feed import Feed
+from ..indicators import IndicatorError
 from ..layout import StartLayout
 from ..marks import Line, Marker, group
 from ..service import ChartService
@@ -35,8 +36,9 @@ class ChartModel(QObject):
 
     # ---- between the model and the page
     reply = Signal(int, str)                 # request id, {"ok": true, "data"} or {"ok": false, "error"}
-    event = Signal(str, str)                 # "bars" | "reload" | "theme" | "marks" | "shortcuts" | "range" | "latest", JSON
+    event = Signal(str, str)                 # "bars" | "reload" | "theme" | "marks" | "shortcuts" | "range" | "latest" | "restart", JSON
     cursorShapeChanged = Signal(str)
+    pageSaved = Signal()                     # ready to be loaded again
 
     def __init__(self, feed: Feed, layout: str | None = None, start: StartLayout | None = None,
                  parent: QObject | None = None):
@@ -73,6 +75,10 @@ class ChartModel(QObject):
     def show_latest(self) -> None:
         """Take the charts that show_range moved back to the newest bar."""
         self.event.emit("latest", "{}")
+
+    def restart(self) -> None:
+        """Load the page again, with its layout, after `indicators.set_added`."""
+        self.event.emit("restart", "{}")
 
     def add_shortcut(self, keys: str, label: str, callback: Callable[[], None], category: str = "App") -> None:
         """A key that works while a chart has the focus ("shift+arrowright"). Call before the view loads."""
@@ -120,6 +126,8 @@ class ChartModel(QObject):
     def request(self, request_id: int, method: str, params: str) -> None:
         try:
             answer = {"ok": True, "data": self.service.handle(method, json.loads(params))}
+        except IndicatorError as exc:
+            answer = {"ok": False, "error": str(exc)}
         except Exception as exc:                 # an indicator bug must not take the app down
             traceback.print_exc()
             answer = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -172,6 +180,11 @@ class ChartModel(QObject):
     @Slot(str)
     def rangeAnswer(self, problem: str) -> None:
         self.rangeShown.emit(problem)
+
+    @Slot()
+    def readyToRestart(self) -> None:
+        self._set_busy(True)                     # until it has drawn
+        self.pageSaved.emit()
 
     @Slot(str)
     def pageCursor(self, css: str) -> None:

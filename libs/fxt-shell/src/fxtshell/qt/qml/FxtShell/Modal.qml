@@ -50,7 +50,7 @@ Popup {
             Layout.fillHeight: true
             Layout.preferredHeight: bodyArea.implicitHeight
             Layout.leftMargin: 18
-            Layout.rightMargin: overflowing ? 6 : 18
+            Layout.rightMargin: 6
             contentHeight: bodyArea.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -74,7 +74,9 @@ Popup {
 
             ColumnLayout {
                 id: bodyArea
-                width: parent.width - (bodyFlick.overflowing ? 16 : 0)
+                // The same with and without the scroll bar: a width that depends on the height can go
+                // back and forth forever, because text wraps differently.
+                width: parent.width - 12
                 spacing: 12
             }
         }

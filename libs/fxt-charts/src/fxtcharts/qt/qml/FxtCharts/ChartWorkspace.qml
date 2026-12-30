@@ -31,6 +31,7 @@ Item {
     }
     Connections {
         target: root.model
+        function onPageSaved() { web.reload() }
         function onFailed(text) { root.message(text) }
         function onCursorShapeChanged(css) { cursorArea.cursorShape = root.qtCursor(css) }
     }

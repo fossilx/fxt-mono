@@ -132,6 +132,10 @@ class Momentum(Indicator):
 
 A value may only use its own bar and earlier ones; the tests check that for every bundled indicator.
 
+For indicators that an app's users write, `check` tries one out and raises an `IndicatorError` that says what
+is wrong, `set_added` replaces all that were added before, and `ChartModel.restart()` loads the page again
+with its layout.
+
 ## Known limits
 
 - Daily and weekly bars carry the time they open (17:00 New York, as in fxt-journal), so Monday's bar

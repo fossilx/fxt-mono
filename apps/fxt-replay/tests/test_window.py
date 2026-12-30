@@ -1,6 +1,7 @@
 """The real window, driven with a mouse and a keyboard. The tests build on each other, in order."""
 
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
 from conftest import add_toy
+from fxtreplay.qt.download import Download
 from fxtshell import AppInfo
 
 
@@ -352,11 +354,29 @@ def test_sources(ui):
 CHARTS = "fxtWorkspace.cells().map(c => c.symbol + ' ' + c.timeframe)"
 
 
-def test_a_session_with_a_downloaded_reference(ui, monkeypatch):
+@pytest.mark.parametrize("kind", ["fxt-lake", "synthetic", "dukascopy"])
+def test_editing_a_source(ui, kind):
+    """Dukascopy's description wraps so close to the edge that the dialog once kept resizing itself forever."""
+    ui.home.closeSession()
+    ui.wait(300)
+    assert ui.home.saveSource("", "Own", kind, "{}") == ""
+    ui.wait(200)
+    ui.click("edit Own")
+    ui.wait(400)
+    ui.type("sourceName", "Own 2")
+    ui.click("saveSource")
+    ui.wait(300)
+    row = next(s for s in ui.home.sources if s["name"] == "Own 2")
+    ui.home.removeSource(row["id"])
+
+
+def test_a_session_with_a_downloaded_reference(ui, monkeypatch, tmp_path):
     ui.home.closeSession()
     ui.wait(300)
     assert ui.home.saveSource("", "Indices", "toy", "{}") == ""
-    monkeypatch.setenv("TOY_WAIT", "3")
+    hold = tmp_path / "hold"
+    hold.touch()
+    monkeypatch.setenv("TOY_HOLD", str(hold))
     ui.click("newSession")
     ui.type("sessionName", "Mixed")
     ui.type("startDate", "2025-03-03")
@@ -368,13 +388,27 @@ def test_a_session_with_a_downloaded_reference(ui, monkeypatch):
     ui.until(lambda: ui.home.download, what="download started")
     ui.until(lambda: ui.shows("downloadText"), what="the bar")
     assert ui.home.createSession("{}") and ui.s is None                         # one at a time
+    ui.wait(400)                                                                 # the dialog's backdrop fades away
     ui.click("stopDownload")
+    assert ui.home.download.get("stopping", True)                                # unless it has already stopped
+    hold.unlink()
     ui.until(lambda: not ui.home.download, what="stopped")
     assert ui.s is None and "stopped" in ui.said[-1] and not ui.shows("stopDownload")
-    monkeypatch.setenv("TOY_WAIT", "0")
     ui.home.askToOpen("mixed")                                                   # goes on where it was
     ui.until(lambda: ui.s is not None, what="opened")
     ui.ready()
+
+
+def test_stopping_a_download_at_the_last_moment(ui):
+    d = Download(lambda report: [], "Late", ui.home)
+    ends = []
+    d.finished.connect(lambda: ends.append(d.cancelled))
+    work = threading.Thread(target=d._run)
+    work.start()
+    work.join()                                      # it is done, but the app hasn't heard of it yet
+    d.stop()
+    ui.until(lambda: ends, what="its end")
+    assert ends == [True]
 
 
 def test_a_reference_chart(ui):
@@ -408,6 +442,45 @@ def test_a_reference_chart(ui):
     ui.until(lambda: ui.s is not None, what="opened")
     ui.ready()
     assert ui.js(CHARTS) == ["made_up:EURUSD 240", "indices:^SPX D"]
+
+
+def test_an_indicator_of_your_own(ui, monkeypatch):
+    from fxtreplay.qt import home
+
+    opened = []
+    monkeypatch.setattr(home.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
+    assert ui.home.newIndicator("Two lines") == ""
+    file = Path(opened[0])
+    ui.ready()
+    ui.js("(fxtWorkspace.cells()[0].chart.addNativeIndicator('fxt.two-lines', {inputs: {fast: 9}}), 0)")
+    held = "[...fxtIndicators].filter(i => i.spec.id === 'two-lines' && i.held && !i.busy).map(i => [i.inputs.fast, i.held.rows.size])"
+    ui.until(lambda: ui.js(held), what="its values")
+    good = file.read_text()
+    file.write_text(good.replace("fast > slow", "fast > slower"))
+    QTest.keyClick(ui.shell.window, Qt.Key.Key_F5)
+    ui.wait(300)
+    assert "last working version stays" in ui.said[-1] and "slower" in ui.said[-1]
+    ui.ready()
+    ui.until(lambda: ui.js(held), what="it is still there")
+    file.write_text(good.replace("Field(20", "Field(33"))
+    ui.home.reloadPlugins()
+    ui.wait(300)
+    ui.ready()
+    ui.until(lambda: ui.js(held), what="the new version")
+    assert ui.js(held)[0][0] == 9 and "Two lines" in ui.said[-1]                 # with the settings it had
+    file.unlink()
+    ui.home.reloadPlugins()                                                      # gone: its settings wait for it
+    ui.wait(300)
+    ui.ready()
+    assert ui.js(held) == []
+    ui.js("(fxtWorkspace.cells()[1].chart.addNativeIndicator('fxt.sma'), 0)")
+    ui.wait(1200)
+    file.write_text(good)
+    ui.home.reloadPlugins()
+    ui.wait(300)
+    ui.ready()
+    ui.until(lambda: ui.js(held), what="back")
+    assert ui.js(held)[0][0] == 9
 
 
 def test_changing_the_reference_symbols(ui):

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import traceback
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, ClassVar, Literal
 
 import numpy as np
@@ -69,20 +72,39 @@ class Indicator:
         raise NotImplementedError
 
 
+class IndicatorError(Exception):
+    """A mistake in an indicator, worded for whoever wrote it."""
+
+
 _REGISTRY: dict[str, type[Indicator]] = {}
+_added: list[str] = []                # ids of those from set_added
 
 
 def register(cls: type[Indicator]) -> type[Indicator]:
     if cls.id in _REGISTRY:
         raise ValueError(f"indicator id '{cls.id}' is already used")
+    check_names(cls)
+    _REGISTRY[cls.id] = cls
+    return cls
+
+
+def set_added(classes: Iterable[type[Indicator]]) -> None:
+    """Replace the indicators an app added last time. Open charts need `ChartModel.restart` to see it."""
+    for indicator_id in _added:
+        del _REGISTRY[indicator_id]
+    _added.clear()
+    for cls in classes:
+        register(cls)
+        _added.append(cls.id)
+
+
+def check_names(cls: type[Indicator]) -> None:
     keys = {p.key for p in cls.plots}
     missing = {k for f in cls.fills for k in (f.top, f.bottom)} - keys
     colors = [p.color for p in cls.plots] + [f.color for f in cls.fills]
     missing |= {c for c in colors if c.startswith("$") and c[1:] not in cls.Params.model_fields}
     if missing:
         raise ValueError(f"indicator '{cls.id}' refers to unknown names: {', '.join(sorted(missing))}")
-    _REGISTRY[cls.id] = cls
-    return cls
 
 
 def get(indicator_id: str) -> type[Indicator]:
@@ -112,7 +134,7 @@ def _inputs(model: type[BaseModel]) -> list[dict[str, Any]]:
 
 def catalog() -> list[dict[str, Any]]:
     return [{
-        "id": c.id, "title": c.title, "short": c.short, "overlay": c.overlay, "inputs": _inputs(c.Params),
+        "id": c.id, "title": c.title, "short": c.short, "added": c.id in _added, "overlay": c.overlay, "inputs": _inputs(c.Params),
         "plots": [asdict(p) for p in c.plots], "fills": [asdict(f) for f in c.fills],
         "levels": [asdict(v) for v in c.levels],
     } for c in _REGISTRY.values()]
@@ -122,11 +144,35 @@ def run(indicator_id: str, params: dict[str, Any], bars: Bars) -> dict[str, np.n
     """Check the parameters (bad ones fall back to their defaults) and calculate."""
     cls = get(indicator_id)
     kept, _ = clean_layer(cls.Params, params)
-    values = cls.compute(bars, cls.Params.model_validate(kept))
+    return calculate(cls, bars, cls.Params.model_validate(kept))
+
+
+def calculate(cls: type[Indicator], bars: Bars, params: BaseModel) -> dict[str, np.ndarray]:
+    """compute(), with any mistake in it told as an IndicatorError."""
+    try:
+        values = cls.compute(bars, params)
+    except Exception as exc:
+        raise IndicatorError(f"{type(exc).__name__}: {exc}{_place(cls, exc)}") from exc
+    if not isinstance(values, dict):
+        raise IndicatorError("compute() has to return a dict with an array for each plot.")
+    out = {}
     for p in cls.plots:
-        if len(values[p.key]) != len(bars):
-            raise ValueError(f"indicator '{cls.id}': '{p.key}' has {len(values[p.key])} values for {len(bars)} bars")
-    return values
+        if p.key not in values:
+            raise IndicatorError(f"compute() returns nothing for the plot '{p.key}'.")
+        try:
+            out[p.key] = np.asarray(values[p.key], dtype=float)
+        except (TypeError, ValueError):
+            raise IndicatorError(f"The values of '{p.key}' aren't all numbers. Use NaN for a gap.") from None
+        if out[p.key].shape != (len(bars),):
+            raise IndicatorError(f"'{p.key}' needs one value per bar: {len(bars)}, not {out[p.key].size}.")
+    return out
+
+
+def _place(cls: type[Indicator], exc: Exception) -> str:
+    """The line it went wrong on, in the indicator's own file."""
+    file = cls.compute.__code__.co_filename
+    lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == file]
+    return f" ({Path(file).name}, line {lines[-1]})" if lines else ""
 
 
 def warmup(indicator_id: str, params: dict[str, Any]) -> int:

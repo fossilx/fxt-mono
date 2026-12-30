@@ -19,6 +19,8 @@ class Toy(DownloadSource):
 
     def fetch(self, symbol, start, end):
         time.sleep(float(os.environ.get("TOY_WAIT", 0)))
+        while os.path.exists(os.environ.get("TOY_HOLD", "")):    # a slow download, for as long as a test needs
+            time.sleep(0.02)
         if os.environ.get("TOY_FAILS"):
             raise ConnectionError("no network")
         with open(os.environ["TOY_LOG"], "a") as f:

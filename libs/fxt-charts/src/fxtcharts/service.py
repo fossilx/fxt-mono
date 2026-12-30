@@ -6,6 +6,7 @@ could do the same.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
@@ -22,7 +23,7 @@ from .marks import MarkGroup
 
 
 def _json_values(x: np.ndarray) -> list[float | None]:
-    return [None if v != v else round(v, 8) for v in x.tolist()]
+    return [round(v, 8) if math.isfinite(v) else None for v in x.tolist()]
 
 
 def _seconds(ms: float | None) -> int | None:

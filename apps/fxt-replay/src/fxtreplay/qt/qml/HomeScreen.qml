@@ -115,8 +115,8 @@ Item {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     level: "caption"
-                    color: modelData.problem ? theme.c.warning : theme.c.textMuted
-                    text: "Plugin " + modelData.name + (modelData.problem ? " can't be used. " + modelData.problem : " is loaded.")
+                    color: modelData.works ? theme.c.textMuted : theme.c.warning
+                    text: modelData.text
                 }
             }
             Repeater {
@@ -134,7 +134,7 @@ Item {
                         spacing: 10
                         AppLabel { text: src.modelData.name; font.weight: Font.DemiBold }
                         AppLabel { text: src.modelData.typeName === src.modelData.name ? "" : src.modelData.typeName; level: "caption"; Layout.fillWidth: true }
-                        IconButton { iconName: "pencil"; tip: "Edit"; onClicked: sourceDialog.start(src.modelData) }
+                        IconButton { objectName: "edit " + src.modelData.name; iconName: "pencil"; tip: "Edit"; onClicked: sourceDialog.start(src.modelData) }
                         IconButton {
                             iconName: "trash"
                             tip: "Remove"

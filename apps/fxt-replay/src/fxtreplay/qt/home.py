@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
@@ -17,17 +18,19 @@ from fxtcharts.core.feed import timeframes_for
 from fxtshell.settings.schema import describe
 
 from ..app import ReplayApp
+from ..plugins import LoadedPlugin, PluginError
 from ..sessions import SessionError
 from ..sources import SourceError
 from .download import Download
 from .session import SessionBridge
 from .text import symbol_name
 
-EXPECTED = (SessionError, SourceError, OSError)
+EXPECTED = (SessionError, SourceError, PluginError, OSError)
 BUSY = "Prices for another session are being downloaded. Wait for that, or stop it."
 
 
 class HomeBridge(QObject):
+    pluginsChanged = Signal()
     sourcesChanged = Signal()
     sessionsChanged = Signal()
     currentChanged = Signal()
@@ -50,7 +53,7 @@ class HomeBridge(QObject):
 
     # ------------------------------------------------------------------ sources
 
-    @Property("QVariantList", constant=True)
+    @Property("QVariantList", notify=pluginsChanged)
     def sourceTypes(self) -> list:
         return [{"id": t.id, "name": t.name, "description": t.description,
                  "fields": [f.model_dump() for f in describe(t.Params)],
@@ -67,11 +70,43 @@ class HomeBridge(QObject):
     def warning(self) -> str:
         return self._app.sources.warning or ""
 
-    @Property("QVariantList", constant=True)
+    @Property("QVariantList", notify=pluginsChanged)
     def plugins(self) -> list:
-        """Those that could not be loaded, and the ones from the plugins folder."""
-        return [{"name": p.name, "where": p.where, "problem": p.problem or ""} for p in self._app.sources.plugins
-                if p.problem or p.where.startswith(str(self._app.plugins_dir))]
+        """Those that could not be loaded, and the ones from the plugins folder, as `text` and whether it `works`."""
+        return [{"text": self._about(p), "works": not p.problem} for p in self._app.sources.plugins
+                if p.problem or self._is_users(p)]
+
+    def _is_users(self, p: LoadedPlugin) -> bool:
+        return Path(p.where).parent == self._app.plugins_dir
+
+    @staticmethod
+    def _about(p: LoadedPlugin) -> str:
+        if p.problem:
+            state = "has a mistake, so its last working version stays" if p.plugin else "can't be used"
+            return f"Plugin {Path(p.where).name} {state}. {p.problem}"
+        names = [i.title for i in p.indicators] + [f"{t.name} (source)" for t in p.source_types]
+        return f"Plugin {p.name} adds {', '.join(names) or 'nothing'}."
+
+    @Slot()
+    def reloadPlugins(self) -> None:
+        """After a change in the plugins folder. An open session gets its charts again."""
+        self._app.reload_plugins()
+        self.pluginsChanged.emit()
+        self.sourcesChanged.emit()
+        if self._current is not None:
+            self._current.restartCharts()
+        plugins = self._app.sources.plugins
+        problems = [self._about(p) for p in plugins if p.problem]
+        mine = [self._about(p) for p in plugins if not p.problem and self._is_users(p)]
+        self.message.emit("\n".join(problems or mine or ["There are no plugins in the folder."]))
+
+    @Slot(str, result=str)
+    def newIndicator(self, title: str) -> str:
+        """Make a plugin to start from and open it in the user's editor."""
+        def make() -> None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._app.new_indicator(title))))
+            self.reloadPlugins()
+        return self._try(make)
 
     @Slot()
     def openPluginsFolder(self) -> None:
