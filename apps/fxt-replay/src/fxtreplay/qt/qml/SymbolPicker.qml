@@ -6,7 +6,7 @@ import FxtShell
 // Symbols from any source, chosen one by one.
 ColumnLayout {
     id: picker
-    property var picked: []                  // {id, symbol, sourceName, description, resolution, years}
+    property var picked: []                  // {id, symbol, sourceName, origin, description, resolution, years}
     property string trading: ""              // the id of the trading source
     property bool downloads: false           // it only has the symbols chosen for the session
     // A trading source that doesn't download has all its symbols in the session already.
@@ -48,11 +48,12 @@ ColumnLayout {
                 radius: 14
                 color: theme.c.surfaceAlt
                 border.color: theme.c.border
-                AppLabel {
+                NotedLabel {
                     id: label
                     x: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    text: chip.modelData.symbol + "  ·  " + chip.modelData.sourceName
+                    prefix: chip.modelData.symbol + "  ·  "
+                    parts: [{ text: chip.modelData.sourceName, note: chip.modelData.origin }]
                 }
                 IconButton {
                     anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
@@ -110,7 +111,7 @@ ColumnLayout {
                     spacing: 12
                     AppLabel { text: hit.modelData.symbol; Layout.preferredWidth: 150 }
                     AppLabel { text: hit.modelData.description; level: "muted"; Layout.fillWidth: true }
-                    AppLabel { text: hit.modelData.sourceName; level: "caption" }
+                    NotedLabel { parts: [{ text: hit.modelData.sourceName, note: hit.modelData.origin }]; level: "caption" }
                 }
             }
         }

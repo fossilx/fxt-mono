@@ -137,7 +137,10 @@ def _load(module_name: str, file: Path | None) -> LoadedPlugin:
             raise PluginError(f"Two of its indicators have the id '{twice}'.")
         for cls in indicators:
             charts_indicators.check(cls)
-        return LoadedPlugin(where, plugin, source_types=tuple(plugin.source_types()), indicators=indicators)
+        types = tuple(plugin.source_types())
+        if wrong := next((t for t in types if t.origin not in (None, "local", "web")), None):
+            raise PluginError(f"The origin of '{wrong.name}' has to be \"local\" or \"web\", or be left out.")
+        return LoadedPlugin(where, plugin, source_types=types, indicators=indicators)
     except (PluginError, IndicatorError) as exc:
         problem = str(exc)
     except ModuleNotFoundError as exc:

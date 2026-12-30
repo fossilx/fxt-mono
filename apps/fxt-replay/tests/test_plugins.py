@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -118,6 +119,16 @@ def test_mistakes_in_an_indicator(tmp_path, body, problem):
     indicator(tmp_path, body=body)
     p = load_plugins(tmp_path)[-1]
     assert p.plugin is None and problem in p.problem
+
+
+def test_a_source_type_can_say_where_its_prices_come_from(tmp_path):
+    text = Path(__file__).with_name("toy_plugin.py").read_text()
+    for name, origin in (("one", "web"), ("two", "moon")):
+        changed = text.replace('id = "toy"', f'id = "{name}"').replace('    name = "Toy"\n\n    def open', f'    name = "Toy"\n    origin = "{origin}"\n\n    def open')
+        (tmp_path / f"{name}.py").write_text(changed)
+    one, two = load_plugins(tmp_path)[3:]
+    assert one.problem is None and one.source_types[0].origin == "web"
+    assert "origin of 'Toy'" in two.problem
 
 
 def test_indicator_ids_are_unique(tmp_path):

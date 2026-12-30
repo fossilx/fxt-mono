@@ -3,16 +3,19 @@ import QtQuick.Controls.Basic
 
 ComboBox {
     id: control
+    property string noteRole: ""             // for a model of objects: what to show softly in parentheses behind the text
+    function noteOf(row) { return noteRole && row ? row[noteRole] || "" : "" }
     font.family: theme.fonts.ui
     font.pointSize: theme.fonts.uiSize
     leftPadding: 10
     hoverEnabled: true
 
-    contentItem: Text {
+    contentItem: NotedLabel {
         leftPadding: 10
         rightPadding: control.indicator.width + 6
-        text: control.displayText
-        font: control.font
+        parts: [{ text: control.displayText, note: control.noteRole ? control.noteOf(control.model[control.currentIndex]) : "" }]
+        font.family: control.font.family
+        font.pointSize: control.font.pointSize
         color: theme.c.text
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
@@ -38,9 +41,10 @@ ComboBox {
         required property int index
         width: ListView.view ? ListView.view.width : control.width
         hoverEnabled: true
-        contentItem: Text {
-            text: control.textRole && typeof d.modelData === "object" ? d.modelData[control.textRole] : d.modelData
-            font: control.font
+        contentItem: NotedLabel {
+            parts: [{ text: control.textRole && typeof d.modelData === "object" ? d.modelData[control.textRole] : d.modelData, note: control.noteOf(d.modelData) }]
+            font.family: control.font.family
+            font.pointSize: control.font.pointSize
             color: control.currentIndex === d.index ? theme.c.accent : theme.c.text
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter

@@ -35,10 +35,11 @@ Item {
         AppLabel { anchors.verticalCenter: parent.verticalCenter; text: root.windowTitle; level: "muted" }
     }
     property Component statusBarContent: Item {
-        AppLabel {
+        NotedLabel {
             anchors.verticalCenter: parent.verticalCenter
             level: "caption"
-            text: root.inSession ? home.current.sourceName : home.sessions.length + (home.sessions.length === 1 ? " session" : " sessions")
+            parts: root.inSession ? home.currentSources : []
+            prefix: root.inSession ? "" : home.sessions.length + (home.sessions.length === 1 ? " session" : " sessions")
         }
     }
     function homeClicked() { if (win.modalStack.length === 0) home.closeSession() }

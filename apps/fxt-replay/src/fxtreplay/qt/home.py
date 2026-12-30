@@ -19,7 +19,7 @@ from fxtshell.settings.schema import describe
 
 from ..app import ReplayApp
 from ..plugins import LoadedPlugin, PluginError
-from ..sessions import SessionError
+from ..sessions import SessionError, SessionSpec
 from ..sources import SourceError
 from .download import Download
 from .session import SessionBridge
@@ -55,14 +55,14 @@ class HomeBridge(QObject):
 
     @Property("QVariantList", notify=pluginsChanged)
     def sourceTypes(self) -> list:
-        return [{"id": t.id, "name": t.name, "description": t.description,
+        return [{"id": t.id, "name": t.name, "description": t.description, "origin": t.origin or "",
                  "fields": [f.model_dump() for f in describe(t.Params)],
                  "defaults": t.Params().model_dump(mode="json")} for t in self._app.sources.types.values()]
 
     @Property("QVariantList", notify=sourcesChanged)
     def sources(self) -> list:
         types = self._app.sources.types
-        return [{"id": c.id, "name": c.name, "type": c.type,
+        return [{"id": c.id, "name": c.name, "type": c.type, "origin": self._app.sources.origin(c),
                  "typeName": types[c.type].name if c.type in types else c.type, "params": c.params}
                 for c in self._app.sources.configs]
 
@@ -84,7 +84,7 @@ class HomeBridge(QObject):
         if p.problem:
             state = "has a mistake, so its last working version stays" if p.plugin else "can't be used"
             return f"Plugin {Path(p.where).name} {state}. {p.problem}"
-        names = [i.title for i in p.indicators] + [f"{t.name} (source)" for t in p.source_types]
+        names = [i.title for i in p.indicators] + [f"{t.name} ({f'{t.origin} source' if t.origin else 'source'})" for t in p.source_types]
         return f"Plugin {p.name} adds {', '.join(names) or 'nothing'}."
 
     @Slot()
@@ -135,6 +135,10 @@ class HomeBridge(QObject):
         self._app.sources.remove(source_id)
         self.sourcesChanged.emit()
 
+    def _names(self, spec: SessionSpec) -> list[dict]:
+        """Its sources, the trading source first, for a NotedLabel."""
+        return [{"text": use.source.name, "note": self._app.sources.origin(use.source)} for use in self._app.current(spec).uses]
+
     # ------------------------------------------------------------------ sessions
 
     @Property("QVariantList", notify=sessionsChanged)
@@ -142,10 +146,10 @@ class HomeBridge(QObject):
         out = []
         for s in self._app.sessions.list():
             row = {"slug": s.slug, "name": s.slug, "problem": s.problem or "", "progress": s.progress,
-                   "source": "", "range": "", "clock": "", "symbols": ""}
+                   "sources": [], "range": "", "clock": "", "symbols": ""}
             if s.spec is not None:
                 last = datetime.fromtimestamp(s.spec.end, UTC) - timedelta(seconds=1)
-                row |= {"name": s.spec.name, "source": " + ".join(use.source.name for use in s.spec.uses),
+                row |= {"name": s.spec.name, "sources": self._names(s.spec),
                         "range": f"{datetime.fromtimestamp(s.spec.start, UTC):%d %b %Y} to {last:%d %b %Y}",
                         "clock": f"{datetime.fromtimestamp(s.clock / 1000, UTC):%d %b %Y %H:%M} UTC",
                         "symbols": ", ".join(dict.fromkeys(symbol_name(c.symbol) for c in s.spec.charts))}
@@ -293,6 +297,10 @@ class HomeBridge(QObject):
         self.currentChanged.emit()
         if session.warning:
             self.message.emit(session.warning)
+
+    @Property("QVariantList", notify=currentChanged)
+    def currentSources(self) -> list:
+        return self._names(self._current._session.spec) if self._current is not None else []
 
     @Property("QVariantMap", notify=downloadChanged)
     def download(self) -> dict:

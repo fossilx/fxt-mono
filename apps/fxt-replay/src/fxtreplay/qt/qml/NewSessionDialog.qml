@@ -12,7 +12,7 @@ Modal {
     property var cells: []                   // {symbol, timeframe} for all 16 places; the grid uses the first ones
     // What a chart can show: everything on the trading source, and what was picked from others.
     readonly property var offers: choices.symbols.map(s => Object.assign({ label: s.symbol }, s))
-        .concat(picker.picked.filter(p => !choices.symbols.some(s => s.id === p.id)).map(p => Object.assign({ label: p.symbol + "  ·  " + p.sourceName }, p)))
+        .concat(picker.picked.filter(p => !choices.symbols.some(s => s.id === p.id)).map(p => Object.assign({ label: p.symbol + "  ·  " + p.sourceName, note: p.origin }, p)))
     property string currency: "USD"
     property var rates: ({})
     readonly property var missing: sourceId && !choices.problem ? home.missingRates(sourceId, currency) : []
@@ -113,6 +113,7 @@ Modal {
                 Layout.fillWidth: true
                 model: home.sources
                 textRole: "name"
+                noteRole: "origin"
                 currentIndex: home.sources.findIndex(s => s.id === dialog.sourceId)
                 onActivated: index => { dialog.sourceId = home.sources[index].id; dialog.problem = ""; dialog.load() }
             }
@@ -166,6 +167,7 @@ Modal {
                     Layout.preferredWidth: 100
                     model: dialog.offers
                     textRole: "label"
+                    noteRole: "note"
                     currentIndex: dialog.offers.findIndex(o => o.id === cell.chart.symbol)
                     onActivated: index => dialog.setCell(cell.index, "symbol", dialog.offers[index].id)
                 }

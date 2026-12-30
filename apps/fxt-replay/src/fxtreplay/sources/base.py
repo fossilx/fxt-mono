@@ -15,6 +15,7 @@ from fxtcharts import Bars
 from ..names import SLUG
 from ..trading import Tick
 
+Origin = Literal["local", "web"]
 PriceSide = Literal["mid", "bid", "ask"]
 PRICE_SIDE = Field("mid", title="Candle prices", description="Trades always fill at the bid and ask.",
                    json_schema_extra={"labels": {"mid": "Mid", "bid": "Bid (like MetaTrader)", "ask": "Ask"}})
@@ -134,6 +135,8 @@ class SourceType:
     id: ClassVar[str]
     name: ClassVar[str]
     description: ClassVar[str] = ""
+    origin: ClassVar[Origin | None] = None
+    """Whether its prices are on this computer or come from the web. Shown behind the name; may be left out."""
     Params: ClassVar[type[BaseModel]] = NoParams
 
     def open(self, name: str, params: Any, cache: Path) -> Source:

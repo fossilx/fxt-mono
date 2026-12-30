@@ -93,7 +93,8 @@ class _Session(requests.Session):
 
 class DukascopyType(SourceType):
     id = "dukascopy"
-    name = "Dukascopy"
+    name = "dukascopy-python"
+    origin = "web"
     description = "Downloads currency pairs, indices, metals, energy, stocks and more, for free, and keeps them."
     Params = DukascopyParams
 
@@ -103,7 +104,7 @@ class DukascopyType(SourceType):
 
 class DukascopyPlugin(Plugin):
     id = "dukascopy"
-    name = "Dukascopy"
+    name = "dukascopy-python"
 
     def source_types(self) -> list[SourceType]:
         return [DukascopyType()]

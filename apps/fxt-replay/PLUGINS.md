@@ -85,5 +85,8 @@ class MyPlugin(Plugin):
 plugin = MyPlugin()
 ```
 
+A source type can also set `origin = "local"` or `origin = "web"`. The app shows it behind the source's name,
+like "dukascopy-python (web)".
+
 `src/fxtreplay/sources/base.py` has the contract for a source, and `sources/dukascopy.py` is an example that
 downloads. After a reload, sources that are already open go on as they were until the app is restarted.

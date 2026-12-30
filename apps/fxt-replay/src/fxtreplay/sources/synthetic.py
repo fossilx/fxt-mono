@@ -47,7 +47,8 @@ class Synthetic(Source):
 
 class SyntheticType(SourceType):
     id = "synthetic"
-    name = "Made-up prices"
+    name = "fxt:synthetic"
+    origin = "local"
     description = "Two years of invented forex prices. The same ones every time."
     Params = SyntheticParams
 
@@ -57,7 +58,7 @@ class SyntheticType(SourceType):
 
 class SyntheticPlugin(Plugin):
     id = "synthetic"
-    name = "Made-up prices"
+    name = "fxt:synthetic"
 
     def source_types(self) -> list[SourceType]:
         return [SyntheticType()]

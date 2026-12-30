@@ -348,11 +348,6 @@ class SessionBridge(QObject):
     def name(self) -> str:
         return self._session.spec.name
 
-    @Property(str, constant=True)
-    def sourceName(self) -> str:
-        """Where the prices come from, the trading source first."""
-        return " + ".join(use.source.name for use in self._session.spec.uses)
-
     @Property("QVariantList", notify=changed)
     def account(self) -> list:
         """The rows of the Account panel."""

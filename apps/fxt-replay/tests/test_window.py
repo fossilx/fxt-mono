@@ -338,10 +338,10 @@ def test_sources(ui):
     ui.click("newSource")
     ui.type("sourceName", "Wide")
     ui.click("saveSource")                                                       # a lake without a folder can be saved
-    assert [s["name"] for s in ui.home.sources] == ["Made-up prices", "Wide"]
+    assert [s["name"] for s in ui.home.sources] == ["fxt:synthetic", "Wide"]
     result = ui.home.testSource("fxt-lake", "{}")
     assert not result["ok"] and "folder" in result["text"]
-    ui.home.saveSource("made-up", "Made-up prices", "synthetic", '{"spread": "3"}')
+    ui.home.saveSource("made-up", "fxt:synthetic", "synthetic", '{"spread": "3"}')
     ui.home.askToOpen("london")
     ui.wait(300)
     assert ui.s is None and ui.shows("confirmYes")                               # its settings changed: ask
@@ -397,6 +397,22 @@ def test_a_session_with_a_downloaded_reference(ui, monkeypatch, tmp_path):
     ui.home.askToOpen("mixed")                                                   # goes on where it was
     ui.until(lambda: ui.s is not None, what="opened")
     ui.ready()
+
+
+def test_sources_say_where_their_prices_come_from(ui):
+    ui.home.closeSession()
+    ui.wait(300)
+    ui.home.saveSource("made-up", "a<b & c", "synthetic", '{"spread": "3"}')
+    row = next(r for r in ui.home.sessions if r["slug"] == "mixed")              # a session follows the name
+    assert row["sources"] == [{"text": "a<b & c", "note": "local"}, {"text": "Indices", "note": ""}]
+    text = ui.on("source a<b & c", "return item.text")
+    assert text.startswith("a&lt;b &amp; c <font") and "(local)</font>" in text
+    assert ui.on("source Indices", "return item.text") == "Indices"              # its type doesn't say
+    ui.home.saveSource("made-up", "fxt:synthetic", "synthetic", '{"spread": "3"}')
+    ui.home.askToOpen("mixed")
+    ui.until(lambda: ui.s is not None, what="opened")
+    ui.ready()
+    assert [s["text"] for s in ui.home.currentSources] == ["fxt:synthetic", "Indices"]
 
 
 def test_stopping_a_download_at_the_last_moment(ui):
@@ -503,7 +519,7 @@ def test_a_session_of_the_first_version(ui):
     ui.home.closeSession()
     ui.wait(300)
     shutil.copy(Path(__file__).with_name("first-version.fxr"), ui.home._app.sessions.path)
-    ui.home.saveSource("made-up", "Made-up prices", "synthetic", "{}")
+    ui.home.saveSource("made-up", "fxt:synthetic", "synthetic", "{}")
     ui.home.askToOpen("first-version")
     ui.ready()
     assert ui.js(CHARTS) == ["made_up:GBPUSD 240", "made_up:USDJPY 15"]

@@ -53,11 +53,12 @@ Item {
                             Layout.preferredWidth: 3
                             spacing: 3
                             AppLabel { text: row.modelData.name; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                            AppLabel {
+                            NotedLabel {
                                 Layout.fillWidth: true
                                 level: "caption"
                                 color: row.usable ? theme.c.textMuted : theme.c.negative
-                                text: row.usable ? row.modelData.symbols + "   ·   " + row.modelData.source : row.modelData.problem
+                                prefix: row.usable ? row.modelData.symbols + "   ·   " : row.modelData.problem
+                                parts: row.usable ? row.modelData.sources : []
                             }
                         }
                         ColumnLayout {
@@ -132,7 +133,7 @@ Item {
                     RowLayout {
                         anchors { fill: parent; leftMargin: 16; rightMargin: 10 }
                         spacing: 10
-                        AppLabel { text: src.modelData.name; font.weight: Font.DemiBold }
+                        NotedLabel { objectName: "source " + src.modelData.name; parts: [{ text: src.modelData.name, note: src.modelData.origin }]; font.weight: Font.DemiBold }
                         AppLabel { text: src.modelData.typeName === src.modelData.name ? "" : src.modelData.typeName; level: "caption"; Layout.fillWidth: true }
                         IconButton { objectName: "edit " + src.modelData.name; iconName: "pencil"; tip: "Edit"; onClicked: sourceDialog.start(src.modelData) }
                         IconButton {

@@ -116,7 +116,8 @@ def _when(ms: int) -> datetime:
 
 class LakeType(SourceType):
     id = "fxt-lake"
-    name = "fxt data lake"
+    name = "fxt:lake"
+    origin = "local"
     description = "Your own history, with real spreads and, where the lake has them, ticks."
     Params = LakeParams
 
@@ -126,7 +127,7 @@ class LakeType(SourceType):
 
 class LakePlugin(Plugin):
     id = "fxt-lake"
-    name = "fxt data lake"
+    name = "fxt:lake"
 
     def source_types(self) -> list[SourceType]:
         return [LakeType()]

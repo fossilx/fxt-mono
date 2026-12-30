@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import polars as pl
 import pytest
@@ -95,8 +97,20 @@ def test_synthetic_spread(sources):
 def test_first_run_finds_the_lake(tmp_path, monkeypatch, lake_root):
     monkeypatch.setenv("FXTLAKE_DATA", str(lake_root.parent))
     sources = Sources(tmp_path / "sources.json")
-    assert [c.id for c in sources.configs] == ["lake", "made-up"]
+    assert [(c.id, c.name, sources.origin(c)) for c in sources.configs] == [
+        ("lake", "fxt:lake", "local"), ("made-up", "fxt:synthetic", "local")]
     assert sources.open(sources.get("lake")).symbols()
+
+
+def test_old_names_are_replaced(tmp_path):
+    path = tmp_path / "sources.json"
+    path.write_text(json.dumps([
+        {"id": "lake", "name": "My lake", "type": "fxt-lake"}, {"id": "made-up", "name": "Made-up prices", "type": "synthetic"},
+        {"id": "dukascopy", "name": "Dukascopy", "type": "dukascopy"}, {"id": "own", "name": "Mine", "type": "dukascopy"},
+        {"id": "gone", "name": "Gone", "type": "gone"}]))
+    sources = Sources(path)
+    assert [(c.name, sources.origin(c)) for c in sources.configs] == [
+        ("fxt:lake", "local"), ("fxt:synthetic", "local"), ("dukascopy-python", "web"), ("Mine", "web"), ("Gone", "")]
 
 
 def test_the_list_is_saved(sources):
@@ -107,7 +121,7 @@ def test_the_list_is_saved(sources):
     sources.remove("my-lake-2")
     again = Sources(sources.path)
     assert [(c.id, c.name, c.params) for c in again.configs] == [
-        ("made-up", "Made-up prices", {}), ("my-lake", "Renamed", {"spread": 3.0})]
+        ("made-up", "fxt:synthetic", {}), ("my-lake", "Renamed", {"spread": 3.0})]
     with pytest.raises(SourceError, match="plugin missing"):
         sources.add("x", "nope", {})
 

@@ -176,3 +176,9 @@ Later: detached chart windows, backtesting, live sources, links in notes.
 2026-12-29:
 
 - A session has one trading source and any number of reference sources, all loaded as plugins.
+
+2026-12-30:
+
+- The app's sources are called fxt:lake, fxt:synthetic and dukascopy-python. A source type can say that its
+  prices are "local" or from the "web", which is shown softly behind the name. Sessions show a source's
+  current name.

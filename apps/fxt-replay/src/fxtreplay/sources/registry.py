@@ -12,6 +12,9 @@ from ..plugins import LoadedPlugin, load_plugins
 from .base import Source, SourceConfig, SourceError, SourceType
 from .lake import default_lake
 
+# What the sources of the first run were called before 2026-12-30, and what the user may have called one after.
+_OLD_NAMES = {("synthetic", "Made-up prices"): "fxt:synthetic", ("fxt-lake", "My lake"): "fxt:lake",
+              ("fxt-lake", "fxt data lake"): "fxt:lake", ("dukascopy", "Dukascopy"): "dukascopy-python"}
 _CONFIGS = TypeAdapter(list[SourceConfig])
 
 
@@ -39,13 +42,14 @@ class Sources:
 
     def _load(self) -> list[SourceConfig]:
         if not self.path.exists():                          # the first run
-            found = [SourceConfig(id="made-up", name="Made-up prices", type="synthetic")]
+            found = [SourceConfig(id="made-up", name="fxt:synthetic", type="synthetic")]
             lake = default_lake()
             if lake is not None and (lake / "derived").is_dir():
-                found.insert(0, SourceConfig(id="lake", name="My lake", type="fxt-lake"))
+                found.insert(0, SourceConfig(id="lake", name="fxt:lake", type="fxt-lake"))
             return found
         try:
-            return _CONFIGS.validate_json(self.path.read_bytes())
+            saved = _CONFIGS.validate_json(self.path.read_bytes())
+            return [c.model_copy(update={"name": _OLD_NAMES.get((c.type, c.name), c.name)}) for c in saved]
         except (ValidationError, OSError) as exc:
             # Keep the broken file: the next save would otherwise overwrite it.
             backup = self.path.with_suffix(".broken.json")
@@ -64,6 +68,15 @@ class Sources:
 
     def get(self, source_id: str) -> SourceConfig | None:
         return next((c for c in self._configs if c.id == source_id), None)
+
+    def current(self, saved: SourceConfig) -> SourceConfig:
+        """A session's source with the name it has now, and still its own settings."""
+        now = self.get(saved.id)
+        return saved.model_copy(update={"name": now.name}) if now and now.type == saved.type else saved
+
+    def origin(self, config: SourceConfig) -> str:
+        """"local", "web", or "" if its type doesn't say."""
+        return getattr(self.types.get(config.type), "origin", None) or ""
 
     def add(self, name: str, type: str, params: dict) -> SourceConfig:
         config = SourceConfig(id=free_slug(name, {c.id for c in self._configs}), name=name.strip(), type=type,

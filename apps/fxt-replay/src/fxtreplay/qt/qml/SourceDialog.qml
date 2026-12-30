@@ -36,6 +36,7 @@ Modal {
             enabled: dialog.sourceId === ""
             model: home.sourceTypes
             textRole: "name"
+            noteRole: "origin"
             currentIndex: home.sourceTypes.findIndex(t => t.id === dialog.type.id)
             onActivated: index => {
                 dialog.type = home.sourceTypes[index]

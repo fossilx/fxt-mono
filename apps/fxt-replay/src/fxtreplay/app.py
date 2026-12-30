@@ -58,6 +58,11 @@ class ReplayApp:
 
     # ------------------------------------------------------------------ sources
 
+    def _choice(self, config: SourceConfig, s: SymbolInfo) -> dict[str, Any]:
+        return {"id": symbol_id(config.id, s.symbol), "symbol": s.symbol, "source": config.id, "sourceName": config.name,
+                "origin": self.sources.origin(config), "description": s.description, "resolution": s.resolution,
+                "years": list(s.years or ())}
+
     def test(self, type: str, params: dict[str, Any]) -> str:
         """Open a source with these settings and say what is in it; raises SourceError."""
         symbols = self.sources.open(SourceConfig(id="test", name="test", type=type, params=params)).symbols()
@@ -79,7 +84,7 @@ class ReplayApp:
         if not symbols:
             raise SourceError(f"{config.name} has nothing that can be traded. Use it for reference in another session.")
         return {
-            "symbols": [_choice(config, s) for s in symbols],
+            "symbols": [self._choice(config, s) for s in symbols],
             "currencies": sorted({c for s in symbols for c in (s.base, s.quote)}),
             "downloads": source.downloads,
         }
@@ -104,7 +109,7 @@ class ReplayApp:
                 if rank < 3:
                     found.append((rank, config, s))
         found.sort(key=lambda f: f[0])
-        return {"symbols": [_choice(config, s) for _, config, s in found[:limit]], "problems": problems}
+        return {"symbols": [self._choice(config, s) for _, config, s in found[:limit]], "problems": problems}
 
     def missing_rates(self, source_id: str, currency: str) -> list[str]:
         """Currencies the source can't convert to the account's."""
@@ -170,7 +175,7 @@ class ReplayApp:
                 known = {s.symbol: s for s in self.sources.open(use.source).symbols()} if use.symbols else {}
             except SourceError:
                 pass                                                         # its symbols can still be taken out
-            out += [_choice(use.source, known.get(s) or SymbolInfo(s, "Not available")) for s in use.symbols or ()]
+            out += [self._choice(use.source, known.get(s) or SymbolInfo(s, "Not available")) for s in use.symbols or ()]
         return {"trading": spec.trading.source.id, "downloads": spec.trading.symbols is not None, "symbols": out}
 
     def change_symbols(self, slug: str, picked: list[str]) -> None:
@@ -223,13 +228,14 @@ class ReplayApp:
     def to_open(self, slug: str, *, new_settings: bool = False) -> SessionSpec:
         """The session's settings; `new_settings` gives its sources the ones they have today."""
         spec = self._spec(slug)
-        return self._renewed(spec) if new_settings else spec
+        return self.current(spec, new_settings=new_settings)
 
-    def _renewed(self, spec: SessionSpec) -> SessionSpec:
+    def current(self, spec: SessionSpec, *, new_settings: bool = False) -> SessionSpec:
+        """With the names its sources have today, and if asked, their settings."""
         def renew(use: SourceUse) -> SourceUse:
             now = self.sources.get(use.source.id)
             same = now is not None and now.type == use.source.type
-            return use.model_copy(update={"source": now}) if same else use
+            return use.model_copy(update={"source": now if new_settings and same else self.sources.current(use.source)})
         return spec.model_copy(update={"trading": renew(spec.trading), "references": [*map(renew, spec.references)]})
 
     def downloads(self, spec: SessionSpec) -> bool:
@@ -266,7 +272,7 @@ class ReplayApp:
         """`new_settings` switches the session to its sources' settings of today; otherwise it keeps its own."""
         file = self.sessions.open(slug)
         try:
-            spec = self._renewed(file.spec) if new_settings else file.spec
+            spec = self.current(file.spec, new_settings=new_settings)
             session = ReplaySession(file, self._open_sources(spec)[0], spec)
             if new_settings:                                                 # only once it has opened
                 file.save_spec(spec)
@@ -274,11 +280,6 @@ class ReplayApp:
         except Exception:
             file.close()
             raise
-
-
-def _choice(config: SourceConfig, s: SymbolInfo) -> dict[str, Any]:
-    return {"id": symbol_id(config.id, s.symbol), "symbol": s.symbol, "source": config.id, "sourceName": config.name,
-            "description": s.description, "resolution": s.resolution, "years": list(s.years or ())}
 
 
 def _symbols(source_id: str, picked: Iterable[str]) -> list[str]:
