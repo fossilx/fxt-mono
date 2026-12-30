@@ -25,9 +25,9 @@
         "windowButtonHoverBg": "#3A3A3A"
     },
     "chart": {
-        "background": "@surface",
+        "background": "@surfaceAlt",
         "text": "@textMuted",
-        "grid": "#222222",
+        "grid": "#292929",
         "crosshair": "#656565",
         "revealShade": "#14F9B25A",
         "drawingCarried": "#9B9B9B",

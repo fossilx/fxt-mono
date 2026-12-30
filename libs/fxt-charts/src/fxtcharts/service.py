@@ -15,6 +15,7 @@ import numpy as np
 from . import indicators
 from .core.bars import normalize_timeframe
 from .core.feed import Feed
+from .core.source import Instrument
 from .indicators.base import warmup
 from .layout import ChartSpec, StartLayout
 from .marks import MarkGroup
@@ -26,6 +27,11 @@ def _json_values(x: np.ndarray) -> list[float | None]:
 
 def _seconds(ms: float | None) -> int | None:
     return None if ms is None else int(ms // 1000)
+
+
+def _usual(timeframes: list[str]) -> str:
+    """What a chart opens with when nothing better is known."""
+    return "60" if "60" in timeframes else timeframes[0]
 
 
 class ChartService:
@@ -41,13 +47,12 @@ class ChartService:
 
     def _usable(self, start: StartLayout) -> StartLayout:
         """Every cell filled, with symbols and timeframes this feed really has."""
-        tfs = self.feed.timeframes
-        fallback = ChartSpec(next(iter(self.feed.instruments)), "60" if "60" in tfs else tfs[0])
-        charts = [c if c.symbol in self.feed.instruments and c.timeframe in tfs
-                  else ChartSpec(c.symbol if c.symbol in self.feed.instruments else fallback.symbol,
-                                 c.timeframe if c.timeframe in tfs else fallback.timeframe, c.indicators)
-                  for c in start.charts]
-        first = charts[0] if charts else fallback
+        def usable(c: ChartSpec) -> ChartSpec:
+            symbol = c.symbol if c.symbol in self.feed.instruments else next(iter(self.feed.instruments))
+            tfs = self.feed.timeframes_of(symbol)
+            return ChartSpec(symbol, c.timeframe if c.timeframe in tfs else _usual(tfs), c.indicators)
+        charts = [usable(c) for c in start.charts]
+        first = charts[0] if charts else usable(ChartSpec("", ""))
         while len(charts) < start.rows * start.cols:
             charts.append(ChartSpec(first.symbol, first.timeframe))
         return StartLayout(start.rows, start.cols, tuple(charts))
@@ -62,14 +67,19 @@ class ChartService:
     def hello(self) -> dict[str, Any]:
         return {
             "source": self.feed.name,
-            "symbols": [{"ticker": i.symbol, "description": i.description, "type": i.kind, "pip": i.pip,
-                         "tick": 10 ** -i.digits, "digits": i.digits} for i in self.feed.instruments.values()],
+            "symbols": [self._symbol(i) for i in self.feed.instruments.values()],
             "timeframes": self.feed.timeframes,
             "indicators": indicators.catalog(),
             "layout": self.layout,
             "start": asdict(self.start),
             "marks": [g.payload() for g in self.marks.values()],
         }
+
+    def _symbol(self, i: Instrument) -> dict[str, Any]:
+        tfs = self.feed.timeframes_of(i.id)
+        return {"id": i.id, "ticker": i.symbol, "source": i.source, "description": i.description, "type": i.kind,
+                "pip": i.pip, "tick": 10 ** -i.digits, "digits": i.digits, "timezone": i.timezone, "hours": i.hours,
+                "timeframes": tfs, "usual": _usual(tfs)}
 
     def bars(self, symbol: str, tf: str, start: int | None = None, end: int | None = None,
              limit: int | None = None) -> list[list[float]]:

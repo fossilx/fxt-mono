@@ -11,6 +11,7 @@ Item {
         AppMenu {
             title: "&File"
             Action { text: "&New session…"; shortcut: "Ctrl+N"; enabled: win.modalStack.length === 0; onTriggered: homeScreen.newSession() }
+            Action { text: "&Reference symbols…"; enabled: root.inSession && win.modalStack.length === 0; onTriggered: homeScreen.changeSymbols(home.current.slug) }
             Action { text: "&Close session"; shortcut: "Ctrl+W"; enabled: root.inSession && win.modalStack.length === 0; onTriggered: home.closeSession() }
             AppMenuSeparator {}
             AppMenuItem { action: win.actions.preferences }
@@ -47,6 +48,7 @@ Item {
         }
     }
 
-    HomeScreen { id: homeScreen; anchors.fill: parent; visible: !root.inSession }
+    DownloadBar { id: downloadBar; anchors { left: parent.left; right: parent.right; top: parent.top } }
+    HomeScreen { id: homeScreen; anchors { fill: parent; topMargin: downloadBar.height } visible: !root.inSession }
     Loader { id: screen; objectName: "sessionLoader"; anchors.fill: parent }
 }

@@ -17,6 +17,7 @@ from fxtlake.paths import Lake
 from fxtlake.schemas import BAR_OHLC, BAR_TIME, TICK_TIME
 from fxtlake.settings import ENV_VAR, LakeSettings
 
+from ..plugins import Plugin
 from ..trading import Tick
 from .base import PRICE_SIDE, Prices, PriceSide, QuoteBars, Source, SourceError, SourceType, SymbolInfo
 
@@ -42,7 +43,6 @@ class LakeSource(Source):
     def __init__(self, name: str, params: LakeParams):
         self.name = name
         self._params = params
-        self.resolution = get_interval(params.interval).seconds
         root = params.root.strip()
         folder = Path(root).expanduser() if root else default_lake()
         if folder is None:
@@ -68,7 +68,8 @@ class LakeSource(Source):
         return out
 
     def symbols(self) -> list[SymbolInfo]:
-        return [SymbolInfo(s, f"{s[:3]} / {s[3:]}", s[:3], s[3:], 3 if s.endswith("JPY") else 5, tuple(sorted(years)))
+        return [SymbolInfo(s, f"{s[:3]} / {s[3:]}", s[:3], s[3:], 3 if s.endswith("JPY") else 5, tuple(sorted(years)),
+                           get_interval(self._params.interval).seconds, tradable=True)
                 for s, years in sorted(self._bars.items())]
 
     def _read(self, symbol: str, start: int, end: int, columns: list[str]) -> pl.DataFrame:
@@ -119,5 +120,16 @@ class LakeType(SourceType):
     description = "Your own history, with real spreads and, where the lake has them, ticks."
     Params = LakeParams
 
-    def open(self, name: str, params: LakeParams) -> Source:
+    def open(self, name: str, params: LakeParams, cache: Path) -> Source:
         return LakeSource(name, params)
+
+
+class LakePlugin(Plugin):
+    id = "fxt-lake"
+    name = "fxt data lake"
+
+    def source_types(self) -> list[SourceType]:
+        return [LakeType()]
+
+
+plugin = LakePlugin()

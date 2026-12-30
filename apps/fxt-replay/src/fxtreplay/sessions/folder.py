@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,6 +54,8 @@ class SessionFolder:
                 continue
             out.append(SessionInfo(path.stem, path, used, file.spec, file.clock))
             file.close()
+            if path.stat().st_mtime != used:                    # it was brought up to date, not used
+                os.utime(path, (used, used))
         return sorted(out, key=lambda s: -s.used)
 
     def create(self, spec: SessionSpec) -> SessionFile:

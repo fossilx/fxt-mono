@@ -6,7 +6,20 @@
     const el = document.getElementById("workspace");
     const host = await window.connectHost();
     const hello = await host.request("hello");
-    host.digits = symbol => hello.symbols.find(s => s.ticker === symbol)?.digits ?? 5;
+
+    // Python names an instrument "lake:EURUSD", or "EURUSD" without a source. The library wants a data
+    // provider for each source, whose name can't have dashes. A name the library uses may lack the source.
+    const providerOf = s => (s.source || "fxt").replaceAll("-", "_");
+    const known = new Map(), byId = new Map(hello.symbols.map(s => [s.id, s]));
+    for (const s of hello.symbols) {
+        known.set((providerOf(s) + ":" + s.ticker).toLowerCase(), s.id);
+        for (const old of [s.ticker, "fxt:" + s.ticker])         // also in layouts saved without sources
+            if (!known.has(old.toLowerCase())) known.set(old.toLowerCase(), s.id);
+    }
+    host.idOf = symbol => known.get(symbol.toLowerCase()) ?? symbol;
+    host.digits = id => byId.get(id)?.digits ?? 5;
+    const nameOf = id => { const s = byId.get(id); return s && s.source ? providerOf(s) + ":" + s.ticker : s ? s.ticker : id; };
+
     window.registerPythonIndicators(host, hello.indicators);
 
     // Qt repeats a resting mouse's position after every frame. The charts redraw on each move, which
@@ -31,34 +44,39 @@
     const toBar = r => ({ time: r[0], open: r[1], high: r[2], low: r[3], close: r[4], volume: r[5] });
 
     // ---- data: the library asks for history, then listens for changes
-    const listeners = new Map();                                 // "EURUSD|60" -> Set of callbacks
-    const newest = new Map();                                    // "EURUSD|60" -> time of the last bar handed out
+    const listeners = new Map();                                 // "lake:EURUSD|60" -> Set of callbacks
+    const newest = new Map();                                    // "lake:EURUSD|60" -> time of the last bar handed out
     function watchChanged() {
         return host.request("watch", { series: [...listeners.keys()].map(k => k.split("|")) });
     }
-    const provider = {
-        info: () => ({ name: "fxt", displayName: hello.source, supportedTimeframes: hello.timeframes,
-                       capabilities: {} }),
-        listSymbols: async () => hello.symbols.map(s => ({ ticker: s.ticker, description: s.description, type: s.type })),
+    const provider = (name, symbols) => ({
+        info: () => ({ name, displayName: name, supportedTimeframes: hello.timeframes, capabilities: {} }),
+        listSymbols: async () => symbols.map(s => ({ ticker: s.ticker, description: s.description, type: s.type })),
         async getSymbolInfo(ticker) {
-            const s = hello.symbols.find(s => s.ticker === ticker);
-            return s && { ticker, description: s.description, type: s.type, timezone: "America/New_York",
-                          session: "24x7", mintick: s.tick, pipsize: s.pip,
-                          timeframes: { finest: hello.timeframes[0], default: hello.start.charts[0].timeframe, list: hello.timeframes } };
+            const s = byId.get(host.idOf(name + ":" + ticker));
+            return s && { ticker, description: s.description, type: s.type, timezone: s.timezone,
+                          session: s.hours, mintick: s.tick, pipsize: s.pip,
+                          timeframes: { finest: s.timeframes[0], default: s.usual, list: s.timeframes } };
         },
         async getBars(ticker, tf, range = {}) {
-            const rows = await host.request("bars", { symbol: ticker, tf, start: range.from ?? null,
+            const symbol = host.idOf(name + ":" + ticker), s = byId.get(symbol);
+            if (s && !s.timeframes.includes(TF[tf] || tf))       // the library then shows one that it does have
+                throw Object.assign(new Error(`${ticker} has no ${tf} bars`), {
+                    name: "DataUnavailableError", reason: "timeframe", symbol: ticker, timeframe: tf,
+                    finest: s.timeframes[0], default: s.usual });
+            const rows = await host.request("bars", { symbol, tf, start: range.from ?? null,
                                                       end: range.to ?? null, limit: range.limit ?? null });
-            const key = keyOf(ticker, tf);
+            const key = keyOf(symbol, tf);
             if (rows.length) newest.set(key, Math.max(newest.get(key) || 0, rows[rows.length - 1][0]));
             return rows.map(toBar);
         },
         subscribe(ticker, tf, onBar) {
-            const key = keyOf(ticker, tf);
+            const symbol = host.idOf(name + ":" + ticker), key = keyOf(symbol, tf);
+            if (!byId.get(symbol)?.timeframes.includes(TF[tf] || tf)) return () => {};
             if (!listeners.has(key)) listeners.set(key, new Set());
             listeners.get(key).add(onBar);
             // The clock may have moved between loading the history and this call: catch up.
-            watchChanged().then(() => host.request("bars", { symbol: ticker, tf, start: newest.get(key) ?? null, limit: 5000 }))
+            watchChanged().then(() => host.request("bars", { symbol, tf, start: newest.get(key) ?? null, limit: 5000 }))
                 .then(rows => { if (listeners.get(key)?.has(onBar)) rows.forEach(r => onBar(toBar(r))); });
             return () => {
                 const set = listeners.get(key);
@@ -66,30 +84,74 @@
                 if (!set.size) { listeners.delete(key); watchChanged(); }
             };
         },
-    };
+    });
+    const sources = {};
+    for (const s of hello.symbols) (sources[providerOf(s)] ??= []).push(s);
 
     // ---- look: follow the shell's theme
     const chartTheme = t => ({
         background: t.chart.background, textColor: t.chart.text, gridColor: t.chart.grid, borderColor: t.colors.border,
         upColor: t.chart.upCandle, downColor: t.chart.downCandle, fontFamily: `"${t.font}", sans-serif`,
-        ui: { accent: t.colors.accent },
+        ui: { accent: t.colors.accent, tokens: { bg: t.colors.surface } },       // the toolbars look like the app
     });
+    // The library saves every color with a layout. Remember which theme they came from (`from`), so a layout
+    // opened in another theme gets its colors, except for those the user picked.
+    const THEMED = {
+        "layout.background": "background", "layout.textColor": "textColor", "layout.fontFamily": "fontFamily",
+        "grid.vertLines.color": "gridColor", "grid.horzLines.color": "gridColor",
+        "priceScale.borderColor": "borderColor", "panes.separatorColor": "borderColor",
+        ...Object.fromEntries(["candles.upColor", "candles.borderUpColor", "candles.wickUpColor", "bars.upColor"].map(k => [k, "upColor"])),
+        ...Object.fromEntries(["candles.downColor", "candles.borderDownColor", "candles.wickDownColor", "bars.downColor"].map(k => [k, "downColor"])),
+    };
+    const soft = c => /^#[0-9a-f]{6}$/i.test(c) ? `rgba(${[1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).join(",")},0.5)` : c;
+    function rethemed(state, from) {
+        const now = chartTheme(host.theme);
+        const put = (config, path, was, value) => {
+            const keys = path.split("."), last = keys.pop(), at = keys.reduce((o, k) => o?.[k], config);
+            if (at && last in at && (!from || at[last] === was)) at[last] = value;
+        };
+        for (const { rendererConfig } of state.charts) {
+            for (const [path, key] of Object.entries(THEMED)) put(rendererConfig, path, from?.[key], now[key]);
+            for (const key of ["upColor", "downColor"]) put(rendererConfig, "columns." + key, soft(from?.[key] ?? ""), soft(now[key]));
+        }
+    }
     function applyPageTheme(t) {
         document.body.style.background = t.colors.bg;
+        document.body.style.setProperty("--chart-bg", t.chart.background);
         document.documentElement.style.scrollbarColor = `${t.colors.textFaint} transparent`;    // the library's dialogs inherit it
     }
 
     // ---- the workspace
+    // Layouts always name the source, so a chart can't turn into another one that has the same symbol.
+    // `missing` is for charts of an instrument that the feed no longer has.
+    function opened(layout, missing) {
+        try {
+            const state = JSON.parse(layout);
+            rethemed(state, state.theme);
+            delete state.theme;
+            return named(state, missing);
+        } catch (e) { return layout; }
+    }
+    function toSave(layout) {
+        try { return named({ ...JSON.parse(layout), theme: chartTheme(host.theme) }); } catch (e) { return layout; }
+    }
+    function named(state, missing) {
+        for (const c of state.charts) {
+            const id = host.idOf(c.symbol);
+            c.symbol = byId.has(id) || !missing ? nameOf(id) : missing;
+        }
+        return JSON.stringify(state);
+    }
     let ws = null;
-    let saved = hello.layout;
+    let saved = opened(hello.layout, nameOf(hello.start.charts[0].symbol));
     const storage = {
         get: () => saved,
-        set: (_key, value) => { saved = value; host.call("saveLayout", value); },
+        set: (_key, value) => { saved = value; host.call("saveLayout", toSave(value)); },
     };
 
     function reportActive() {
         const cell = ws && ws.active;
-        if (cell) host.call("activeChart", cell.symbol.split(":").pop(), TF[cell.timeframe] || cell.timeframe);
+        if (cell) host.call("activeChart", host.idOf(cell.symbol), TF[cell.timeframe] || cell.timeframe);
     }
     function follow(cell) {
         marks.attach(cell.chart);
@@ -99,14 +161,15 @@
     function open() {
         const first = !saved, { rows, cols, charts } = hello.start;
         const names = charts.map((_, i) => "c" + (i + 1));
+        const start = charts.map(c => ({ symbol: nameOf(c.symbol), timeframe: c.timeframe }));
         newest.clear();
         ws = new VelaWorkspace(el, {
             layout: layoutForGrid(rows, cols).id,
-            symbol: charts[0].symbol,
-            timeframe: charts[0].timeframe,
+            ...start[0],
             bars: 3000,
-            cells: Object.fromEntries(charts.map((c, i) => [names[i], { symbol: c.symbol, timeframe: c.timeframe }])),
-            providers: { fxt: () => provider },
+            cells: Object.fromEntries(start.map((c, i) => [names[i], c])),
+            providers: Object.fromEntries(Object.entries(sources).map(([name, symbols]) =>
+                [name, () => provider(name, symbols)])),
             timeframes: hello.timeframes,
             theme: chartTheme(host.theme),
             sync: { crosshair: true },

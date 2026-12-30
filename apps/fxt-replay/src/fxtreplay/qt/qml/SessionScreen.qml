@@ -10,6 +10,38 @@ Item {
     readonly property var player: session.player
     function showShortcuts() { workspace.showShortcuts() }
 
+    // The numbers of a trade or order that can be typed over, two in a row, and a button in the last place.
+    component ItemValues: GridLayout {
+        id: grid
+        property string kind
+        property int item
+        property var values
+        property var fields
+        default property alias more: grid.data
+        Layout.fillWidth: true
+        columns: 2
+        columnSpacing: 8
+        rowSpacing: 6
+        Repeater {
+            model: grid.fields
+            ColumnLayout {
+                id: cell
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                spacing: 2
+                AppLabel { text: cell.modelData[0]; level: "caption" }
+                PriceField {
+                    objectName: grid.kind + grid.item + cell.modelData[1]
+                    Layout.fillWidth: true
+                    implicitWidth: 60
+                    value: grid.values[cell.modelData[1]] || ""
+                    onCommitted: text => root.session.setValue(grid.kind, grid.item, cell.modelData[1], text)
+                }
+            }
+        }
+    }
+
     Connections {
         target: root.session
         function onMessage(text) { win.toast(text) }
@@ -38,6 +70,11 @@ Item {
                 model: root.session.charts
                 onMessage: text => win.toast(text)
                 onCrashed: root.player.pause()
+
+                NoteBox {
+                    anchors { bottom: parent.bottom; bottomMargin: 40; horizontalCenter: parent.horizontalCenter }
+                    session: root.session
+                }
             }
 
             Rectangle {
@@ -87,23 +124,55 @@ Item {
                                         AppLabel { text: "from " + (trade.t.entry || ""); level: "caption"; font.family: theme.fonts.mono; Layout.fillWidth: true }
                                         AppLabel { text: trade.t.pips || ""; level: "caption"; font.family: theme.fonts.mono }
                                     }
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        AppLabel { text: "Stop"; level: "caption"; Layout.preferredWidth: 40 }
-                                        PriceField { Layout.fillWidth: true; implicitWidth: 80; value: trade.t.stop || ""; onCommitted: text => root.session.setExit(trade.modelData, "stop", text) }
-                                    }
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        AppLabel { text: "Target"; level: "caption"; Layout.preferredWidth: 40 }
-                                        PriceField { Layout.fillWidth: true; implicitWidth: 80; value: trade.t.target || ""; onCommitted: text => root.session.setExit(trade.modelData, "target", text) }
-                                    }
-                                    AppButton {
-                                        objectName: "closeTrade" + trade.modelData
-                                        Layout.fillWidth: true
-                                        text: "Close…"
-                                        onClicked: closeDialog.start(trade.modelData)
+                                    AppLabel { objectName: "banked"; visible: text !== ""; text: trade.t.banked || ""; level: "caption" }
+                                    ItemValues {
+                                        kind: "trade"; item: trade.modelData; values: trade.t
+                                        fields: [["Stop", "stop"], ["Target", "target"], ["Trail, pips", "trail"]]
+                                        AppButton {
+                                            objectName: "closeTrade" + trade.modelData
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: 1
+                                            Layout.alignment: Qt.AlignBottom
+                                            text: "Close…"
+                                            onClicked: closeDialog.start(trade.modelData)
+                                        }
                                     }
                                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.c.border; visible: trade.modelData !== root.session.openIds[root.session.openIds.length - 1] }
+                                }
+                            }
+                        }
+
+                        Panel {
+                            title: "Pending orders"
+                            visible: root.session.orderIds.length > 0
+                            note: root.session.orderIds.length
+                            Repeater {
+                                model: root.session.orderIds
+                                ColumnLayout {
+                                    id: order
+                                    required property int modelData
+                                    readonly property var o: root.session.orders[String(modelData)] || {}
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        AppLabel { text: order.o.symbol || ""; font.weight: Font.DemiBold }
+                                        AppLabel { text: (order.o.side === "buy" ? "Buy " : "Sell ") + (order.o.type || ""); color: order.o.side === "buy" ? theme.c.positive : theme.c.negative; Layout.fillWidth: true }
+                                        AppLabel { text: order.o.away || ""; level: "caption"; font.family: theme.fonts.mono }
+                                    }
+                                    ItemValues {
+                                        kind: "order"; item: order.modelData; values: order.o
+                                        fields: [["Size, lots", "units"], ["Price", "price"], ["Stop", "stop"], ["Target", "target"], ["Trail, pips", "trail"]]
+                                        AppButton {
+                                            objectName: "cancelOrder" + order.modelData
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: 1
+                                            Layout.alignment: Qt.AlignBottom
+                                            text: "Cancel order"
+                                            onClicked: root.session.cancelOrder(order.modelData)
+                                        }
+                                    }
+                                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.c.border; visible: order.modelData !== root.session.orderIds[root.session.orderIds.length - 1] }
                                 }
                             }
                         }
@@ -175,16 +244,18 @@ Item {
         property int trade
         property string problem: ""
         readonly property var t: root.session.openTrades[String(trade)] || {}
+        readonly property var part: (t, root.session.closing(trade, closeSize.text))      // again when the trade changes
         function start(id) {
             root.player.pause()              // the price shown is the price you get
             trade = id
             problem = ""
             closeNote.text = ""
+            closeSize.text = root.session.lotsOf(id, 100)
             open()
             closeNote.forceActiveFocus()
         }
         function finish() {
-            problem = root.session.closeTrade(trade, closeNote.text)
+            problem = root.session.closeTrade(trade, closeSize.text, closeNote.text)
             if (!problem) close()
         }
         objectName: "closeDialog"
@@ -193,7 +264,7 @@ Item {
 
         Repeater {
             model: [["Trade", (closeDialog.t.side === "buy" ? "Buy " : "Sell ") + (closeDialog.t.size || "")], ["Entry", closeDialog.t.entry],
-                    ["Price now", closeDialog.t.now], ["Result", (closeDialog.t.profit || "") + " " + root.session.currency + "  (" + (closeDialog.t.pips || "") + ")"]]
+                    ["Price now", closeDialog.t.now], ["Result", closeDialog.part.profit + " " + root.session.currency + "  (" + (closeDialog.t.pips || "") + ")"]]
             RowLayout {
                 id: line
                 required property var modelData
@@ -202,12 +273,31 @@ Item {
                 AppLabel { text: line.modelData[1] || ""; font.family: theme.fonts.mono }
             }
         }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            AppLabel { text: "Close, lots"; level: "muted"; Layout.fillWidth: true }
+            Repeater {
+                model: [25, 50, 75, 100]
+                AppButton {
+                    required property int modelData
+                    objectName: "close" + modelData
+                    focusPolicy: Qt.NoFocus
+                    subtle: true
+                    leftPadding: 8
+                    rightPadding: 8
+                    text: modelData === 100 ? "All" : modelData + "%"
+                    onClicked: closeSize.text = root.session.lotsOf(closeDialog.trade, modelData)
+                }
+            }
+            AppTextField { id: closeSize; objectName: "closeSize"; mono: true; Layout.preferredWidth: 90; onAccepted: closeDialog.finish() }
+        }
         AppTextField { id: closeNote; Layout.fillWidth: true; placeholderText: "Why now? (optional)"; onAccepted: closeDialog.finish() }
-        AppLabel { visible: text !== ""; text: closeDialog.problem; color: theme.c.negative; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        AppLabel { visible: text !== ""; text: closeDialog.problem || (closeDialog.visible ? closeDialog.part.problem : ""); color: theme.c.negative; Layout.fillWidth: true; wrapMode: Text.Wrap }
         footer: [
             Item { Layout.fillWidth: true },
             AppButton { text: "Keep it open"; subtle: true; onClicked: closeDialog.close() },
-            AppButton { objectName: "confirmClose"; text: "Close trade"; primary: true; onClicked: closeDialog.finish() }
+            AppButton { objectName: "confirmClose"; text: closeDialog.part.all || closeDialog.part.problem ? "Close trade" : "Close " + closeDialog.part.size; primary: true; enabled: closeDialog.part.problem === ""; onClicked: closeDialog.finish() }
         ]
     }
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from pathlib import Path
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 from fxtcharts import Bars
 from fxtcharts.demo.synthetic import END, START, SyntheticSource
 
+from ..plugins import Plugin
 from .base import PRICE_SIDE, PriceSide, QuoteBars, Source, SourceType, SymbolInfo
 
 
@@ -20,8 +22,6 @@ class SyntheticParams(BaseModel):
 
 
 class Synthetic(Source):
-    resolution = 60
-
     def __init__(self, name: str, params: SyntheticParams):
         self.name = name
         self._params = params
@@ -30,7 +30,7 @@ class Synthetic(Source):
 
     def symbols(self) -> list[SymbolInfo]:
         years = tuple(range(START.year, (END - timedelta(days=1)).year + 1))
-        return [SymbolInfo(i.symbol, i.description, i.symbol[:3], i.symbol[3:], i.digits, years)
+        return [SymbolInfo(i.symbol, i.description, i.symbol[:3], i.symbol[3:], i.digits, years, tradable=True)
                 for i in self._data.instruments()]
 
     def _middle(self, symbol: str, start: int, end: int) -> Bars:
@@ -38,11 +38,8 @@ class Synthetic(Source):
         return bars[slice(*np.searchsorted(bars.time, (start, end)))]
 
     def candles(self, symbol: str, start: int, end: int) -> Bars:
-        b = self._middle(symbol, start, end)
-        if self._params.price == "mid":
-            return b
-        side = getattr(self.quotes(symbol, start, end), self._params.price)
-        return Bars(b.time, *side, b.volume)
+        volume = self._middle(symbol, start, end).volume
+        return self.quotes(symbol, start, end).candles(self._params.price, volume)
 
     def quotes(self, symbol: str, start: int, end: int) -> QuoteBars:
         return QuoteBars.around(self._middle(symbol, start, end), self._params.spread * self._pips[symbol])
@@ -54,5 +51,16 @@ class SyntheticType(SourceType):
     description = "Two years of invented forex prices. The same ones every time."
     Params = SyntheticParams
 
-    def open(self, name: str, params: SyntheticParams) -> Source:
+    def open(self, name: str, params: SyntheticParams, cache: Path) -> Source:
         return Synthetic(name, params)
+
+
+class SyntheticPlugin(Plugin):
+    id = "synthetic"
+    name = "Made-up prices"
+
+    def source_types(self) -> list[SourceType]:
+        return [SyntheticType()]
+
+
+plugin = SyntheticPlugin()

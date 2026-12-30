@@ -71,7 +71,7 @@ charts.lineMoved.connect(on_moved)              # group, line id, price
 charts.clear_lines("trade-12")
 ```
 
-- A group shows on every chart of its symbol. Setting it again replaces it.
+- A group shows on every chart of its symbol (its id, `"lake:EURUSD"`, if it has a source). Setting it again replaces it.
 - `lineDragged` fires while the mouse moves, so the app can update the text. `lineMoved` fires once,
   when the user lets go.
 - **The app has the last word.** After `lineMoved` the chart shows whatever price the app has set, so
@@ -92,7 +92,11 @@ BarSource ──> ReplayFeed ──> ChartModel ──> host.js ──> app.js  
 ```
 
 - `ReplayFeed` builds each chart's newest bar from the base bars seen so far, so nothing later than
-  its cursor can reach a chart. A source's `resolution` sets the lowest timeframe.
+  its cursor can reach a chart. An instrument's `resolution` sets its lowest timeframe, and a bar
+  shows when it is over: daily bars from outside appear a day after their time.
+- An instrument with a `source` is called `"lake:EURUSD"` everywhere (`Instrument.id`), so a feed can mix
+  sources that have the same symbols. The first instrument sets the clock. Layouts saved without sources
+  still open: their symbols go to the first source that has them.
 - Going forward sends only changed bars. `seek` reloads the charts.
 - A live feed would be another class with the `Feed` protocol (`core/feed.py`).
 - One `ChartModel` per view. Several can follow the same feed.

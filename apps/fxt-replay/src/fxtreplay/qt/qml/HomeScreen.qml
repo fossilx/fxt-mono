@@ -6,6 +6,7 @@ import FxtShell
 Item {
     id: root
     function newSession() { newDialog.start() }
+    function changeSymbols(slug) { symbolsDialog.start(slug) }
 
     Flickable {
         anchors.fill: parent
@@ -75,6 +76,13 @@ Item {
                             AppLabel { text: "Now at " + row.modelData.clock; level: "caption"; Layout.fillWidth: true }
                         }
                         IconButton {
+                            objectName: "symbols-" + row.modelData.slug
+                            visible: row.usable
+                            iconName: "chart-row"
+                            tip: "Reference symbols"
+                            onClicked: root.changeSymbols(row.modelData.slug)
+                        }
+                        IconButton {
                             visible: row.usable
                             iconName: "copy"
                             tip: "Duplicate"
@@ -97,7 +105,19 @@ Item {
                 Layout.fillWidth: true
                 Layout.topMargin: 28
                 AppLabel { text: "Sources"; level: "heading"; Layout.fillWidth: true }
+                AppButton { text: "Plugins folder"; subtle: true; onClicked: home.openPluginsFolder() }
                 AppButton { objectName: "newSource"; text: "Add source"; onClicked: sourceDialog.start(null) }
+            }
+            Repeater {
+                model: home.plugins
+                AppLabel {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    level: "caption"
+                    color: modelData.problem ? theme.c.warning : theme.c.textMuted
+                    text: "Plugin " + modelData.name + (modelData.problem ? " can't be used. " + modelData.problem : " is loaded.")
+                }
             }
             Repeater {
                 model: home.sources
@@ -131,6 +151,7 @@ Item {
     }
 
     NewSessionDialog { id: newDialog; objectName: "newSessionDialog" }
+    SymbolsDialog { id: symbolsDialog; objectName: "symbolsDialog" }
     SourceDialog { id: sourceDialog; objectName: "sourceDialog" }
     ConfirmDialog {
         id: deleteDialog
@@ -153,8 +174,8 @@ Item {
         id: changedDialog
         property string slug
         objectName: "changedDialog"
-        title: "The source's settings changed"
-        text: "This session was made with other settings than its source has now. Prices may differ from the ones your trades were made at."
+        title: "A source's settings changed"
+        text: "This session was made with other settings than its sources have now. Prices may differ from the ones your trades were made at."
         no: "Keep the session's settings"
         yes: "Use the new ones"
         onAccepted: home.openSession(slug, true)

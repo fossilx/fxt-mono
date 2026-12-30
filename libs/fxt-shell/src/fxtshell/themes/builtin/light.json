@@ -25,7 +25,7 @@
         "shadow": "#40000000"
     },
     "chart": {
-        "grid": "#eef0f3",
+        "grid": "#e2e6ec",
         "crosshair": "#9aa3b0",
         "revealShade": "#18c88a00",
         "drawingCarried": "#7d8796",

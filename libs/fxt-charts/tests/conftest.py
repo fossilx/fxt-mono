@@ -24,8 +24,6 @@ class SliceSource:
     def instruments(self) -> list[Instrument]:
         return self.base.instruments()
 
-    resolution = 60
-
     def bars(self, symbol: str) -> Bars:
         m = self.base.bars(symbol)
         return m[: int(np.searchsorted(m.time, self.stop))]

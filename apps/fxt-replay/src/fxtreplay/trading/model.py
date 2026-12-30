@@ -41,11 +41,15 @@ class TradingError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Instrument:
-    symbol: str
+    symbol: str                       # its id, unique in the engine; it may name the source too, "lake:EURUSD"
     base: str                         # EUR in EURUSD
     quote: str                        # USD in EURUSD
     digits: int = 5                   # decimals in a price
     leverage: float | None = None     # None: the account's
+
+    @property
+    def name(self) -> str:
+        return self.symbol.rpartition(":")[2]
 
     @property
     def pip(self) -> float:

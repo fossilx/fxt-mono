@@ -29,6 +29,21 @@ def pips(session: ReplaySession, symbol: str, distance: float) -> str:
     return f"{distance / session.engine.instruments[symbol].pip:+.1f} pips"
 
 
+def pips_text(session: ReplaySession, symbol: str, distance: float | None) -> str:
+    """A distance as the user types it, without a sign or unit."""
+    return "" if distance is None else f"{distance / session.engine.instruments[symbol].pip:.1f}".removesuffix(".0")
+
+
+def lots_text(units: int) -> str:
+    return f"{units / LOT:.10g}"
+
+
+def read_units(text: str) -> int | None:
+    """A size typed in lots."""
+    lots = read_number(text)
+    return None if lots is None or lots <= 0 else round(lots * LOT)
+
+
 def read_number(text: str) -> float | None:
     """What the user typed; None if it isn't a number."""
     text = text.strip().replace(" ", "")
@@ -41,26 +56,50 @@ def read_number(text: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
+def symbol_name(symbol_id: str) -> str:
+    """Without its source. Trades are all on one."""
+    return symbol_id.rpartition(":")[2]
+
+
+def _changed(session: ReplaySession, symbol: str, new: dict) -> str:
+    """"stop to 1.08200, target removed"."""
+    if "price" in new:                                   # its stop and target went along
+        return f"moved to {price_text(session.data.symbols[symbol], new['price'])}"
+    parts = []
+    for name, value in new.items():
+        if value is None:
+            parts.append("trailing off" if name == "trail" else f"{name} removed")
+        elif name == "units":
+            parts.append(f"size to {size_text(value)}")
+        elif name == "trail":
+            parts.append(f"trailing by {pips_text(session, symbol, value)} pips")
+        else:
+            parts.append(f"{name} to {price_text(session.data.symbols[symbol], value)}")
+    return ", ".join(parts)
+
+
 def event_text(session: ReplaySession, event: Event) -> str:
     """One line for the list of what a rewind would undo."""
-    item, new = "", event.new
+    item, symbol, new = "", "", event.new
     if event.trade is not None:
         t = session.engine.trade(event.trade)
-        item = f"{t.symbol} {t.side}"
+        symbol, item = t.symbol, f"{symbol_name(t.symbol)} {t.side}"
     elif event.order is not None:
-        symbol = next((e.new["symbol"] for e in session.engine.history(order=event.order) if "symbol" in e.new), "")
-        item = f"{symbol} order"
+        o = next(e.new for e in session.engine.history(order=event.order) if e.kind is Kind.ORDER_PLACED)
+        symbol, item = o["symbol"], f"{symbol_name(o['symbol'])} {o['side']} {o['type']} order"
     match event.kind:
         case Kind.TRADE_OPENED:
-            what = f"opened, {size_text(new['units'])}"
+            what = f"opened, {size_text(new['units'])}" + (" (its order was filled)" if event.order else "")
         case Kind.TRADE_CLOSED:
             what = {"stop": "closed at its stop", "target": "closed at its target"}.get(new.get("reason"), "closed")
+            if new["units"] < t.units:
+                what += f", {size_text(new['units'])} of {size_text(t.units)}"
         case Kind.TRADE_CHANGED:
-            what = " and ".join(new) + " changed"
+            item, what = item + ":", _changed(session, symbol, new)
         case Kind.ORDER_PLACED:
             what = "placed"
         case Kind.ORDER_CHANGED:
-            what = "changed"
+            item, what = item + ":", _changed(session, symbol, new)
         case Kind.ORDER_CANCELLED:
             what = "cancelled"
         case Kind.TAGS:

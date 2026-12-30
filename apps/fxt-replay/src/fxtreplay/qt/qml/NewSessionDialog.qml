@@ -6,14 +6,17 @@ Modal {
     id: dialog
     property string problem: ""
     property string sourceId: ""
-    property var choices: ({ problem: "", symbols: [], years: {}, timeframes: [], currencies: [] })
+    property var choices: ({ problem: "", symbols: [], currencies: [], downloads: false })
     property int rows: 1
     property int cols: 2
     property var cells: []                   // {symbol, timeframe} for all 16 places; the grid uses the first ones
+    // What a chart can show: everything on the trading source, and what was picked from others.
+    readonly property var offers: choices.symbols.map(s => Object.assign({ label: s.symbol }, s))
+        .concat(picker.picked.filter(p => !choices.symbols.some(s => s.id === p.id)).map(p => Object.assign({ label: p.symbol + "  ·  " + p.sourceName }, p)))
     property string currency: "USD"
     property var rates: ({})
     readonly property var missing: sourceId && !choices.problem ? home.missingRates(sourceId, currency) : []
-    readonly property var symbolYears: choices.years[cells.length ? cells[0].symbol : ""] || []
+    readonly property var symbolYears: cells.length ? offer(cells[0].symbol).years || [] : []
 
     function start() {
         problem = ""
@@ -22,6 +25,7 @@ Modal {
         slugField.text = ""
         currency = "USD"
         rates = {}
+        picker.picked = []
         if (!home.sources.some(s => s.id === sourceId)) sourceId = home.sources.length ? home.sources[0].id : ""
         load()
         open()
@@ -30,28 +34,35 @@ Modal {
     // What the source offers, with defaults from it.
     function load() {
         choices = home.choices(sourceId)
-        const has = tf => choices.timeframes.some(t => t.value === tf)
-        const defaults = ["240", "60", "15", "5"].filter(has)
-        const symbol = choices.symbols.includes("EURUSD") ? "EURUSD" : choices.symbols[0] || ""
-        const next = []
-        for (let i = 0; i < 16; i++) {
-            const old = cells[i]
-            next.push({
-                symbol: old && choices.symbols.includes(old.symbol) ? old.symbol : symbol,
-                timeframe: old && has(old.timeframe) ? old.timeframe : defaults[i % Math.max(1, defaults.length)] || "1D"
-            })
-        }
-        cells = next
+        picker.trading = sourceId
+        picker.downloads = choices.downloads
+        picker.picked = picker.picked.filter(p => p.source !== sourceId)
+        picker.reset()
+        fit()
         if (symbolYears.length) {
             const last = symbolYears[symbolYears.length - 1]
             startField.text = last + "-01-01"
             endField.text = last + "-12-31"
         }
     }
+    function offer(id) { return offers.find(o => o.id === id) || {} }
+    function timeframes(id) { const o = offer(id); return o.resolution ? home.timeframes(o.resolution) : [] }
+    // Give every place a symbol and a timeframe that exist.
+    function fit() {
+        const usual = offers.find(o => o.symbol === "EURUSD") || offers[0] || { id: "" }
+        const next = []
+        for (let i = 0; i < 16; i++) {
+            const old = cells[i], symbol = old && offers.some(o => o.id === old.symbol) ? old.symbol : usual.id
+            const has = timeframes(symbol).map(t => t.value), defaults = ["240", "60", "15", "5"].filter(t => has.includes(t))
+            next.push({ symbol: symbol, timeframe: old && has.includes(old.timeframe) ? old.timeframe : defaults[i % Math.max(1, defaults.length)] || "1D" })
+        }
+        cells = next
+    }
     function setCell(index, key, value) {
         const next = cells.slice()
         next[index] = Object.assign({}, next[index], { [key]: value })
         cells = next
+        fit()
     }
     function create() {
         const number = field => field.text.trim() === "" ? NaN : Number(field.text)
@@ -63,6 +74,7 @@ Modal {
         problem = home.createSession(JSON.stringify({
             name: nameField.text, slug: slugField.text, source: sourceId, start: startField.text, end: endField.text,
             history_days: Math.round(number(history)), rows: rows, cols: cols, charts: cells.slice(0, rows * cols),
+            symbols: picker.picked.map(p => p.id),
             account: { balance: number(balance), currency: currency, leverage: number(leverage),
                        commission_per_lot: number(commission), fixed_rates: fixed }
         }))
@@ -96,7 +108,7 @@ Modal {
         spacing: 12
         Field {
             Layout.preferredWidth: 2
-            label: "Source"
+            label: "Trade on"
             AppComboBox {
                 Layout.fillWidth: true
                 model: home.sources
@@ -113,8 +125,18 @@ Modal {
         wrapMode: Text.Wrap
         level: "caption"
         color: dialog.choices.problem ? theme.c.negative : theme.c.textFaint
-        text: dialog.choices.problem || (dialog.symbolYears.length ? dialog.cells[0].symbol + " has data from " + dialog.symbolYears[0] + " to " + dialog.symbolYears[dialog.symbolYears.length - 1] + "." : "")
+        text: dialog.choices.problem || (dialog.symbolYears.length ? dialog.offer(dialog.cells[0].symbol).symbol + " has data from " + dialog.symbolYears[0] + " to " + dialog.symbolYears[dialog.symbolYears.length - 1] + "."
+            : dialog.choices.downloads ? "The prices are downloaded when the session is created, only for the symbols you choose." : "")
     }
+
+    AppLabel { text: dialog.choices.downloads ? "More symbols" : "Reference symbols"; font.weight: Font.DemiBold; Layout.topMargin: 6 }
+    AppLabel {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        level: "caption"
+        text: "To look at next to what you trade, from any source. You can change them later."
+    }
+    SymbolPicker { id: picker; onChanged: dialog.fit() }
 
     RowLayout {
         Layout.fillWidth: true
@@ -142,16 +164,18 @@ Modal {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 80
                     Layout.preferredWidth: 100
-                    model: dialog.choices.symbols
-                    currentIndex: dialog.choices.symbols.indexOf(cell.chart.symbol)
-                    onActivated: index => dialog.setCell(cell.index, "symbol", dialog.choices.symbols[index])
+                    model: dialog.offers
+                    textRole: "label"
+                    currentIndex: dialog.offers.findIndex(o => o.id === cell.chart.symbol)
+                    onActivated: index => dialog.setCell(cell.index, "symbol", dialog.offers[index].id)
                 }
                 AppComboBox {
+                    readonly property var timeframes: dialog.timeframes(cell.chart.symbol)
                     Layout.preferredWidth: 84
-                    model: dialog.choices.timeframes
+                    model: timeframes
                     textRole: "label"
-                    currentIndex: dialog.choices.timeframes.findIndex(t => t.value === cell.chart.timeframe)
-                    onActivated: index => dialog.setCell(cell.index, "timeframe", dialog.choices.timeframes[index].value)
+                    currentIndex: timeframes.findIndex(t => t.value === cell.chart.timeframe)
+                    onActivated: index => dialog.setCell(cell.index, "timeframe", timeframes[index].value)
                 }
             }
         }

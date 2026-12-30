@@ -85,7 +85,7 @@ class TradeEngine:
     def quote(self, symbol: str) -> Quote:
         self._instrument(symbol)
         if symbol not in self.quotes:
-            raise TradingError(f"There is no price for {symbol} yet.")
+            raise TradingError(f"There is no price for {self.instruments[symbol].name} yet.")
         return self.quotes[symbol]
 
     def profit_of(self, trade: Trade) -> float:
@@ -128,7 +128,7 @@ class TradeEngine:
         quote = self.quote(symbol)
         self._check_units(units)
         if any(t.side is not side for t in self._state.open_trades(symbol)):
-            raise TradingError(f"There is an open trade in the other direction on {symbol}. Close it first.")
+            raise TradingError(f"There is an open trade in the other direction on {self.instruments[symbol].name}. Close it first.")
         stop, target, trail = self._rounded(symbol, stop, target, trail)
         self._check_exits(side, quote.to_close(side), stop, target, trail, "the current price")
         trade = self._new_trade(symbol, side, units, quote.to_open(side), self.now, stop, target, trail,

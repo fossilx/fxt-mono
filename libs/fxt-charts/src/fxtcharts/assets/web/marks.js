@@ -27,7 +27,7 @@ window.createMarks = host => {
         suspend() {}
         resume() { this.repaint(); }
         stop() { views.delete(this.id); this.ctx = null; if (drag && drag.view === this) drag = null; }
-        get symbol() { return this.ctx.symbol.split(":").pop(); }
+        get symbol() { return host.idOf(this.ctx.symbol); }
         repaint() { if (this.ctx) this.ctx.pushData({ view: this.id, change: ++changes }); }
     }
     registerNativeIndicator({

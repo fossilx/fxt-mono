@@ -1,14 +1,14 @@
 """ReplaySession: an open session. Ties together its file, its prices, the replay clock and the trade engine.
 
-    session = ReplaySession(folder.open("london-breakouts"), source)
+    session = ReplaySession(folder.open("london-breakouts"), {"lake": source})
     session.feed.step("15")                             # charts, fills and the file all follow the feed
-    with session.trading("EURUSD") as engine:           # saved at the end of the block
-        engine.open_trade("EURUSD", Side.BUY, 10_000, stop=1.0820)
+    with session.trading("lake:EURUSD") as engine:      # saved at the end of the block
+        engine.open_trade("lake:EURUSD", Side.BUY, 10_000, stop=1.0820)
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 
 from fxtcharts import ReplayFeed
@@ -17,14 +17,16 @@ from ..sources import Source, SourceError
 from ..trading import Event, Tick, TradeEngine, TradingError, conversion_symbols, missing_rates
 from .data import SessionData
 from .file import SessionFile
+from .spec import SessionSpec
 
 
 class ReplaySession:
-    def __init__(self, file: SessionFile, source: Source):
+    def __init__(self, file: SessionFile, sources: Mapping[str, Source], spec: SessionSpec | None = None):
+        """`sources` by id: the trading source, and the references that could be opened. `spec`: instead of the file's."""
         self.file = file
-        self.spec = file.spec
-        self.data = SessionData(source, self.spec)
-        self.warning: str | None = None                 # for the user; the session goes on
+        self.spec = spec or file.spec
+        self.data = SessionData(self.spec, sources)
+        self.warning = " ".join(self.data.problems) or None     # for the user; the session goes on
         clock = file.clock // 1000
         self.feed = ReplayFeed(self.data, clock, first=self.spec.start)
         self.engine = TradeEngine(self.spec.account.spec(), self.data.trading_instruments(), ticks=self._ticks,
@@ -44,9 +46,9 @@ class ReplaySession:
 
     def _ticks(self, symbol: str, start: int, end: int) -> Sequence[Tick] | None:
         try:
-            return self.data.source.ticks(symbol, start, end)
+            return self.data.ticks(symbol, start, end)
         except SourceError as exc:                      # the bars will do; don't stop halfway a move
-            self.warning = str(exc)
+            self.warning = f"{exc} Fills use the bars instead."
             return None
 
     def close(self) -> None:
@@ -72,8 +74,8 @@ class ReplaySession:
 
     def watch(self, symbol: str) -> None:
         """Keep the engine's price of `symbol` current, and of the pairs that convert its money."""
-        if symbol not in self.data.symbols:
-            raise TradingError(f"This session has no symbol {symbol}.")
+        if symbol not in self.data.tradable:
+            raise TradingError(f"{symbol.rpartition(':')[2]} is for reference only.")
         missing = self._needed(symbol) - self.engine.quotes.keys()
         self.engine.quotes.update(self._quotes(missing, self.feed.cursor))
 

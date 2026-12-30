@@ -1,82 +1,149 @@
-"""A source seen through a session: only its time range, each symbol read once, when it is first needed."""
+"""A session's sources seen as one: only its time range, each symbol read once, when it is first needed.
+
+Symbols go by their id here, "lake:EURUSD": the short name of the source and the symbol in it.
+"""
 
 from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
 from fxtcharts import Bars
 from fxtcharts import Instrument as ChartInstrument
 
-from ..sources import QuoteBars, Source, SourceError, SymbolInfo
-from ..trading import Instrument, PriceBar, Quote, Range
-from .spec import SessionSpec
+from ..sources import QuoteBars, Source, SourceError, SymbolInfo, Wanted
+from ..trading import Instrument, PriceBar, Quote, Range, Tick
+from .spec import SessionSpec, symbol_id
 
 DAY = 86_400
 _BEFORE = 10 * DAY                    # enough to have a price at replay-start, even after holidays
+_NOTHING = Bars(np.empty(0, np.int64), *(np.empty(0) for _ in range(5)))
+
+
+def range_of(spec: SessionSpec) -> tuple[int, int]:
+    """The first and last moment a session shows anything of."""
+    return spec.start - max(spec.history_days * DAY, _BEFORE), spec.end
+
+
+def wanted(spec: SessionSpec) -> dict[str, list[Wanted]]:
+    """What the session needs of every source that has a list of symbols, by the source's id."""
+    start, end = range_of(spec)
+    return {use.source.id: [Wanted(s, start, end) for s in use.symbols]
+            for use in spec.uses if use.symbols is not None}
 
 
 class SessionData:
     """The BarSource for the charts' feed, and the bids and asks for the trade engine."""
 
-    def __init__(self, source: Source, spec: SessionSpec):
-        self.name = source.name
-        self.resolution = source.resolution
-        self.source = source
+    def __init__(self, spec: SessionSpec, sources: Mapping[str, Source]):
+        """`sources` by id. Without its trading source a session can't open; a reference may be missing."""
+        self.name = spec.name
+        self.sources = sources
+        self.problems: list[str] = []                       # with references; the session does without them
         self._start, self._end = spec.start, spec.end
-        self._from = spec.start - max(spec.history_days * DAY, _BEFORE)
-        years = {y for y in range(_year(spec.start), _year(spec.end - 1) + 1)}
-        found = {s.symbol: s for s in source.symbols() if years & set(s.years)}
-        wanted = [c.symbol for c in spec.charts]
-        if missing := [s for s in dict.fromkeys(wanted) if s not in found]:
-            raise SourceError(f"{source.name} has no {', '.join(missing)} for this session's dates.")
-        # The first symbol's bars tell the feed when the market is open, so let it be one that is used.
-        self.symbols: dict[str, SymbolInfo] = {s: found[s] for s in dict.fromkeys([*wanted, *found])}
+        self._from = range_of(spec)[0]
+        self._trading = spec.trading.source.id
         self._candles: dict[str, Bars] = {}
         self._quotes: dict[str, QuoteBars] = {}
+        self.symbols: dict[str, SymbolInfo] = {}
+
+        found: dict[str, SymbolInfo] = {}
+        for use in spec.uses:
+            found |= self._symbols_of(use.source.id, use.source.name, use.symbols)
+        charts = list(dict.fromkeys(c.symbol for c in spec.charts))
+        trading_name = spec.trading.source.name
+        if missing := [s.partition(":")[2] for s in charts if s.startswith(f"{self._trading}:") and s not in found]:
+            raise SourceError(f"{trading_name} has no {', '.join(missing)} for this session's dates.")
+        tradable = {id for id, s in found.items() if s.tradable and id.startswith(f"{self._trading}:")}
+        if not tradable:
+            raise SourceError(f"{trading_name} has nothing to trade for this session's dates.")
+        # The first symbol's bars tell the feed when the market is open, so let it be one that is used.
+        used = [s for s in charts if s in tradable]
+        rest = [s for s in found if s in tradable]
+        self.symbols = {s: found[s] for s in dict.fromkeys([*used, *rest, *found])}
+        self.tradable = frozenset(tradable)
+        for id in self.symbols:                             # find out now what is wrong with a reference
+            if not id.startswith(f"{self._trading}:"):
+                self.bars(id)
+
+    def _symbols_of(self, source_id: str, source_name: str, chosen: list[str] | None) -> dict[str, SymbolInfo]:
+        source = self.sources.get(source_id)
+        if source is None:                                  # keep its charts' places
+            self.problems.append(f"{source_name} can't be opened, so its charts are empty.")
+            return {symbol_id(source_id, s): SymbolInfo(s, "Not available") for s in chosen or ()}
+        years = set(range(_year(self._start), _year(self._end - 1) + 1))
+        have = {s.symbol: s for s in source.symbols()}
+        if chosen is None:
+            return {symbol_id(source_id, s): i for s, i in have.items() if i.years is None or years & set(i.years)}
+        if gone := [s for s in chosen if s not in have]:
+            self.problems.append(f"{source_name} no longer has {', '.join(gone)}.")
+        return {symbol_id(source_id, s): have[s] for s in chosen if s in have}
+
+    def _split(self, id: str) -> tuple[Source | None, str]:
+        source_id, _, symbol = id.partition(":")
+        return self.sources.get(source_id), symbol
 
     # ---- for the charts
 
     def instruments(self) -> list[ChartInstrument]:
-        return [ChartInstrument(s.symbol, s.description, s.digits) for s in self.symbols.values()]
+        return [ChartInstrument(s.symbol, s.description, s.digits, s.kind, id.partition(":")[0], s.resolution,
+                                s.timezone, s.hours) for id, s in self.symbols.items()]
 
-    def bars(self, symbol: str) -> Bars:
-        if symbol not in self._candles:
-            bars = self.source.candles(symbol, self._from, self._end - self.resolution + 1)
+    def bars(self, id: str) -> Bars:
+        if id not in self._candles:
+            self._candles[id] = self._read(id)
+        return self._candles[id]
+
+    def _read(self, id: str) -> Bars:
+        source, symbol = self._split(id)
+        try:
+            if source is None:
+                return _NOTHING
+            bars = source.candles(symbol, self._from, self._end - self.symbols[id].resolution + 1)
             if not len(bars) or bars.time[-1] < self._start:
-                raise SourceError(f"{self.name} has no {symbol} prices for this session's dates.")
-            self._candles[symbol] = bars
-        return self._candles[symbol]
+                raise SourceError(f"{source.name} has no {symbol} prices for this session's dates.")
+            return bars
+        except SourceError as exc:
+            if id in self.tradable:
+                raise
+            self.problems.append(str(exc))
+            return _NOTHING
 
     # ---- for the trade engine
 
     def trading_instruments(self) -> list[Instrument]:
-        return [Instrument(s.symbol, s.base, s.quote, s.digits) for s in self.symbols.values()]
+        return [Instrument(id, s.base, s.quote, s.digits) for id, s in self.symbols.items() if id in self.tradable]
 
-    def _load(self, symbol: str) -> QuoteBars:
-        if symbol not in self._quotes:
-            self._quotes[symbol] = self.source.quotes(symbol, self._start - _BEFORE, self._end - self.resolution + 1)
-        return self._quotes[symbol]
+    def _load(self, id: str) -> QuoteBars:
+        if id not in self._quotes:
+            source, symbol = self._split(id)
+            self._quotes[id] = source.quotes(symbol, self._start - _BEFORE, self._end - self.symbols[id].resolution + 1)
+        return self._quotes[id]
 
-    def _finished(self, q: QuoteBars, clock: int) -> int:
+    def _finished(self, id: str, clock: int) -> int:
         """How many bars are complete at `clock` (seconds)."""
-        return int(np.searchsorted(q.time, clock - self.resolution, side="right"))
+        return int(np.searchsorted(self._load(id).time, clock - self.symbols[id].resolution, side="right"))
 
-    def quote(self, symbol: str, clock: int) -> Quote | None:
+    def quote(self, id: str, clock: int) -> Quote | None:
         """The last price known at `clock`."""
-        q = self._load(symbol)
-        n = self._finished(q, clock)
+        q, n = self._load(id), self._finished(id, clock)
         return Quote(float(q.bid.close[n - 1]), float(q.ask.close[n - 1])) if n else None
 
-    def finished(self, symbol: str, after: int, clock: int, *, last_only: bool = False) -> list[PriceBar]:
+    def finished(self, id: str, after: int, clock: int, *, last_only: bool = False) -> list[PriceBar]:
         """The bars completed after `after` and up to `clock`, or just the newest of them."""
-        q = self._load(symbol)
-        i, j = self._finished(q, after), self._finished(q, clock)
+        q = self._load(id)
+        i, j = self._finished(id, after), self._finished(id, clock)
         if last_only:
             i = max(i, j - 1)
         times = (q.time[i:j] * 1000).tolist()
         bids, asks = (zip(*(p[i:j].tolist() for p in side)) for side in (q.bid, q.ask))
-        length = self.resolution * 1000
-        return [PriceBar(symbol, t, t + length, Range(*b), Range(*a)) for t, b, a in zip(times, bids, asks)]
+        length = self.symbols[id].resolution * 1000
+        return [PriceBar(id, t, t + length, Range(*b), Range(*a)) for t, b, a in zip(times, bids, asks)]
+
+    def ticks(self, id: str, start: int, end: int) -> Sequence[Tick] | None:
+        source, symbol = self._split(id)
+        return source.ticks(symbol, start, end)
 
 
 def _year(seconds: int) -> int:

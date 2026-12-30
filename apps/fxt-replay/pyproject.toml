@@ -9,12 +9,14 @@ description = "Replay market history, place simulated trades, and review how the
 requires-python = ">=3.12"
 #! the fxt- packages come from the monorepo: pixi.toml points at ../../libs
 dependencies = [
+    "dukascopy-python>=7.0.0,<8",
     "fxt-charts",
     "fxt-lake",
     "fxt-shell",
     "numpy>=2.5,<3",
     "polars>=2.1.0,<3",
     "pydantic>=2.14.4,<3",
+    "requests>=2.32,<3",
 ]
 
 [tool.hatch.build.targets.wheel]

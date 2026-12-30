@@ -12,9 +12,9 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from ..trading import Event
-from .spec import SessionSpec
+from .spec import SessionSpec, symbol_id
 
-SCHEMA = 1
+SCHEMA = 2
 SUFFIX = ".fxr"
 _TABLES = """
 CREATE TABLE meta    (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
@@ -70,6 +70,11 @@ class SessionFile:
                 raise SessionError(f"{path.name} was made by a newer version of the app.")
             if version < 1:
                 raise SessionError(f"{path.name} isn't a session file.")
+            if version < 2:
+                with db:
+                    db.execute("BEGIN")
+                    _name_sources(db)
+                    db.execute("PRAGMA user_version = 2")
             file = cls(path, db)
             _ = file.spec                                       # must be readable
             return file
@@ -156,6 +161,20 @@ class SessionFile:
                                      [(cursor.lastrowid, e.seq, _json(e)) for e in undone])
             self._set(clock=clock, next_id=next_id)
         self._saved = now
+
+
+def _name_sources(db: sqlite3.Connection) -> None:
+    """Version 1 had one source and wrote "EURUSD"; now it is "lake:EURUSD". The charts' layout, which may
+    name symbols without their source, is understood by fxt-charts."""
+    spec = json.loads(db.execute("SELECT value FROM meta WHERE key = 'spec'").fetchone()[0])
+    source = spec.pop("source")
+    spec["trading"] = {"source": source}
+    for chart in spec["charts"]:
+        chart["symbol"] = symbol_id(source["id"], chart["symbol"])
+    db.execute("UPDATE meta SET value = ? WHERE key = 'spec'", (json.dumps(spec),))
+    for table in ("events", "undone"):
+        db.execute(f"""UPDATE {table} SET body = json_set(body, '$.new.symbol', ? || (body ->> '$.new.symbol'))
+                       WHERE body ->> '$.new.symbol' IS NOT NULL""", (symbol_id(source["id"], ""),))
 
 
 def _json(event: Event) -> str:

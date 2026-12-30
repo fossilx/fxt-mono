@@ -27,7 +27,7 @@ class Player(QObject):
         self._session = session
         self._feed = session.feed
         self._charts = charts
-        self._step = "15" if "15" in self._feed.timeframes else self._feed.timeframes[0]
+        self._step = "15" if "15" in self._feed.steps else self._feed.steps[0]
         self._speed = 2.0                    # steps per second
         self._playing = False
         self._target: int | None = None      # where a long move is going
@@ -161,7 +161,7 @@ class Player(QObject):
 
     @Property("QVariantList", constant=True)
     def steps(self) -> list:
-        return [{"value": k, "label": LABELS[k]} for k in self._feed.timeframes if k not in ("1W", "1M")]
+        return [{"value": k, "label": LABELS[k]} for k in self._feed.steps if k not in ("1W", "1M")]
 
     @Property(str, notify=settingsChanged)
     def step(self) -> str:
@@ -169,7 +169,7 @@ class Player(QObject):
 
     @step.setter
     def step(self, value: str) -> None:
-        if value in self._feed.timeframes and value != self._step:
+        if value in self._feed.steps and value != self._step:
             self._step = value
             self.settingsChanged.emit()
 

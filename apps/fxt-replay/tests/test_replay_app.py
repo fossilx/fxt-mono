@@ -15,7 +15,7 @@ def app(tmp_path, monkeypatch):
 
 def form(**changes):
     return {"name": "London", "slug": "", "source": "made-up", "start": "2025-03-03", "end": "2025-03-07",
-            "history_days": 30, "rows": 1, "cols": 1, "charts": [{"symbol": "EURUSD", "timeframe": "60"}],
+            "history_days": 30, "rows": 1, "cols": 1, "charts": [{"symbol": "made-up:EURUSD", "timeframe": "60"}],
             "account": {"balance": 5000}, **changes}
 
 
@@ -47,7 +47,9 @@ def test_a_slug_is_used_once(app):
 
 def test_choices_and_rates(app):
     c = app.choices("made-up")
-    assert "USDJPY" in c["symbols"] and c["years"]["EURUSD"] == [2024, 2025] and c["timeframes"][0]["label"] == "1m"
+    eurusd = next(s for s in c["symbols"] if s["symbol"] == "EURUSD")
+    assert (eurusd["id"], eurusd["years"], eurusd["resolution"]) == ("made-up:EURUSD", [2024, 2025], 60)
+    assert "USD" in c["currencies"] and not c["downloads"]
     assert app.missing_rates("made-up", "USD") == [] and "USD" in app.missing_rates("made-up", "SEK")
     assert app.test("synthetic", {}) == "8 symbols, 2024 to 2025"
 
@@ -59,8 +61,8 @@ def test_a_changed_source(app):
     spread = {}
     for new in (False, True):
         session = app.open("london", new_settings=new)
-        session.watch("EURUSD")
-        q = session.engine.quotes["EURUSD"]
+        session.watch("made-up:EURUSD")
+        q = session.engine.quotes["made-up:EURUSD"]
         spread[new] = round((q.ask - q.bid) / 0.0001, 3)
         session.close()
     assert spread == {False: 1, True: 4} and app.source_problem("london") is None

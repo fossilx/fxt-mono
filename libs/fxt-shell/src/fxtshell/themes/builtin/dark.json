@@ -32,9 +32,9 @@
         "macGlyph": "#99000000"
     },
     "chart": {
-        "background": "@surface",
+        "background": "@surfaceAlt",
         "text": "@textMuted",
-        "grid": "#1c222b",
+        "grid": "#262e39",
         "upCandle": "@positive",
         "downCandle": "@negative",
         "crosshair": "#5c6675",

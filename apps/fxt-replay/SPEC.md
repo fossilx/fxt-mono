@@ -1,14 +1,16 @@
 # fxt-replay: spec (draft 2)
 
 An app to replay market history, place simulated trades, and review how they were managed.
-Built on `fxt-shell` (window), `fxt-charts` (charts) and, for its data source, `fxt-lake`.
+Built on `fxt-shell` (window), `fxt-charts` (charts) and, for one of its data sources, `fxt-lake`.
 
 ## 1. Words
 
 | word | meaning |
 |---|---|
 | source | a configured place bars come from, e.g. "my lake, Dukascopy, forex" |
-| session | one practice run: a source, a time range, an account, charts, trades and notes |
+| trading source | the one source of a session that sets its clock and that trades fill on |
+| reference source | any other source in a session; its symbols can be charted, not traded |
+| session | one practice run: its sources, a time range, an account, charts, trades and notes |
 | now | the session's clock; nothing later than it is ever shown or used |
 | order | a request to enter: market, limit or stop |
 | trade | a filled entry, tracked separately even when there are several on one symbol |
@@ -16,25 +18,35 @@ Built on `fxt-shell` (window), `fxt-charts` (charts) and, for its data source, `
 
 ## 2. Sessions
 
-**Creating one** asks for: name, slug (filled in from the name, editable), source, `replay-start`,
-`replay-end`, chart grid (rows x columns, up to 4 x 4), a symbol and timeframe per chart, and the
+**Creating one** asks for: name, slug (filled in from the name, editable), trading source,
+`replay-start`, `replay-end`, reference symbols from any source, chart grid (rows x columns, up to 4 x 4), a symbol and timeframe per chart, and the
 account. The source supplies the choices: symbols, years, timeframes.
 
 - The charts also show history from before `replay-start`, so indicators have something to work with.
 - The end can be moved later. Reaching it pauses playback; open trades stay open.
 - Each session is one SQLite file, `<slug>.fxr`, saved as you go. It remembers the clock, chart
-  layout, indicators and drawings. It stores a copy of the source's settings, and opening it reports a
+  layout, indicators and drawings. It stores a copy of its sources' settings, and opening it reports a
   source that is missing or changed.
+- Reference symbols can be changed later. Without a reference source a session still opens, with those
+  charts empty; without its trading source it doesn't.
 - No address bar for now. The slug is there so notes can use links like `fxt://my-session/trade/12` later.
 
 ## 3. Data
 
-- A source gives bars at its finest resolution, and ticks if it has them. That resolution sets the
-  lowest timeframe and the smallest step.
+- Charts, trades and saved layouts name a symbol with its source, `lake:EURUSD`, so the same symbol can
+  come from several.
+- Each symbol has its own finest resolution, which sets its lowest timeframe; the trading source's sets
+  the smallest step. Each also says if it can be traded. For now that is only true of currency pairs.
+- A bar shows once it is over: a source with daily bars shows a day at 00:00 UTC of the next.
+- A source may give ticks too.
+- **Downloads.** A source can fetch its prices from elsewhere. That happens when a session is created or
+  opened, with the progress at the top of the window, and never during a replay. Only the symbols chosen
+  for the session are fetched, plus the pairs that convert their money. They are kept in a cache folder
+  that sessions share. A download can be stopped and goes on where it was.
 - Charts always use bars. Ticks are read only for the few minutes where they decide a fill.
 - Candles show mid, bid or ask (a source setting; default mid). Fills always use bid and ask.
 - A source without bid and ask uses a fixed spread, in pips, from its settings.
-- First sources: the fxt lake, and synthetic data. The source contract starts from fxt-journal's.
+- Sources so far: the fxt lake, Dukascopy (downloads), and synthetic data.
 - Live sources come later. They would supply the same kind of feed, with the clock moved by arriving
   data. The session form shows "Live" as unavailable.
 
@@ -46,9 +58,13 @@ loss, take profit and trailing stop. Size is stored in units.
 **Changes.** On a pending order: price, size, stop, target, cancel. On a trade: stop, target, trailing
 distance, partial close, full close. A trade's entry price and symbol can't change, and adding to a
 position is a new trade. Lines on the charts can be dragged; the result is the same change as typing it.
+Moving an order's price takes its stop and target along. The trailing distance is typed in pips.
 
-**Notes.** Every change offers a note. After a drag, a small note box appears and can be ignored, so
-replay isn't interrupted. Closing always opens a dialog with the entry, current profit or loss, and
+The user chooses between the market and a price. Which side of the market the price is on makes it a limit
+or a stop order, and the screen says which. Once placed, an order keeps its type.
+
+**Notes.** Every change offers a note. After a drag, a typed change or a cancelled order, a small note box
+appears on the charts. Ignored, it leaves after 12 seconds, so replay isn't interrupted. Closing always opens a dialog with the entry, current profit or loss, and
 notes. Trades also have tags.
 
 **Fills**, checked on every base bar as the clock moves:
@@ -96,7 +112,8 @@ undone is kept in the session file and can be viewed, but no longer counts.
 - **Account:** the "account now" figures above
 - **New trade:** symbol (follows the selected chart), direction, order type, size, stop, target; shows
   the risk in money and the risk/reward ratio
-- **Open:** trades and pending orders with live profit or loss; edit or close from here
+- **Open:** trades with live profit or loss; edit or close all or part from here
+- **Pending orders:** edit or cancel from here; hidden when there are none
 - **Closed:** past trades and the "completed trades" figures
 
 Below the charts: step, play, speed, go to date. Selecting a trade shows its history of changes and
@@ -104,16 +121,17 @@ notes, and its lines and markers on the charts.
 
 ## 6. Plugins
 
-A Python file or package in the plugins folder, as in fxt-journal. A plugin can add source types,
-indicators and themes, and later strategies. A plugin that fails to load is reported and skipped.
+A Python file or package in the plugins folder, as in fxt-journal. A plugin can add source types; later
+also indicators, themes and strategies. A plugin that fails to load is reported and skipped. The app's own
+sources are plugins too.
 
 ## 7. Code layout
 
 ```
 src/fxtreplay/
     trading/    orders, trades, fills, account          no Qt, no files, no charts
-    sources/    source contract, lake, synthetic        no Qt
-    plugins/    plugin API and loader                   no Qt
+    sources/    source contract, downloading, lake, Dukascopy, synthetic    no Qt
+    plugins.py  plugin API and loader                   no Qt
     sessions/   session file, undo on rewind            no Qt
     app.py      ReplayApp: the one interface the UI uses  no Qt
     qt/         bridges and QML
@@ -127,9 +145,12 @@ strategy in place of the user, so it must never depend on the interface.
 1. `trading/`, with thorough tests of the fill rules (done)
 2. `sources/` and `sessions/` (done)
 3. Home and session screens; market orders, lines, closing (done)
-4. Limit and stop entries, trailing stops, partial closes, rewinding
-5. Closed trades, stats, trade history
-6. Plugins
+4. Several sources in a session, source plugins, downloads (done)
+5. Limit and stop entries, trailing stops, partial closes, notes after a change (done)
+6. Closed trades, stats, trade history
+7. Other kinds of plugins
+
+Trading other things than currency pairs needs contract sizes, and comes after those.
 
 Later: detached chart windows, backtesting, live sources, links in notes.
 
@@ -141,3 +162,7 @@ Later: detached chart windows, backtesting, live sources, links in notes.
 - Candles show mid prices by default. (MetaTrader draws bid prices; the source setting can match that.)
 - One account per session, with nothing carried over between sessions.
 - Open trades have their own figures, separate from the statistics of completed trades.
+
+2026-12-29:
+
+- A session has one trading source and any number of reference sources, all loaded as plugins.

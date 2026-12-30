@@ -11,8 +11,20 @@ from ..sources import SourceConfig
 from ..trading import AccountSpec
 
 
+def symbol_id(source_id: str, symbol: str) -> str:
+    """How a session names a symbol: "lake:EURUSD"."""
+    return f"{source_id}:{symbol}"
+
+
+class SourceUse(BaseModel):
+    """A source in a session, as a copy of its settings, to notice when the original changes."""
+
+    source: SourceConfig
+    symbols: list[str] | None = None            # None: all it has
+
+
 class ChartChoice(BaseModel):
-    symbol: str
+    symbol: str                                 # its id, "lake:EURUSD"
     timeframe: str = "60"
 
 
@@ -30,7 +42,8 @@ class AccountChoice(BaseModel):
 class SessionSpec(BaseModel):
     name: str = Field(min_length=1)
     slug: str = Field(pattern=f"^{SLUG}$")
-    source: SourceConfig                        # a copy, to notice when the original changes
+    trading: SourceUse                          # sets the clock, and trades fill at its prices
+    references: list[SourceUse] = []            # only to look at
     start: int                                  # replay-start and replay-end, UTC seconds
     end: int
     history_days: int = Field(730, ge=0)        # shown before replay-start
@@ -50,7 +63,16 @@ class SessionSpec(BaseModel):
             raise ValueError("the replay must end after it starts")
         if len(self.charts) > self.rows * self.cols:
             raise ValueError("there are more charts than places in the grid")
+        ids = [use.source.id for use in self.uses]
+        if len(ids) != len(set(ids)):
+            raise ValueError("a source can be in a session only once")
+        if wrong := [c.symbol for c in self.charts if c.symbol.partition(":")[0] not in ids]:
+            raise ValueError(f"no source of this session has {wrong[0]}")
         return self
+
+    @property
+    def uses(self) -> list[SourceUse]:
+        return [self.trading, *self.references]
 
     def start_layout(self) -> StartLayout:
         return StartLayout(self.rows, self.cols, tuple(ChartSpec(c.symbol, c.timeframe) for c in self.charts))

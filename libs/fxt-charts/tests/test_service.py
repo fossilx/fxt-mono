@@ -12,8 +12,10 @@ from fxtcharts.service import ChartService
 def test_answers_are_json(feed):
     svc = ChartService(feed)
     hello = json.loads(json.dumps(svc.handle("hello", {}), allow_nan=False))
-    assert hello["symbols"][0] == {"ticker": "EURUSD", "description": "Euro / US Dollar", "type": "forex",
-                                   "pip": 0.0001, "tick": 1e-05, "digits": 5}
+    assert hello["symbols"][0] == {
+        "id": "EURUSD", "ticker": "EURUSD", "source": "", "description": "Euro / US Dollar", "type": "forex",
+        "pip": 0.0001, "tick": 1e-05, "digits": 5, "timezone": "America/New_York", "hours": "24x7",
+        "timeframes": feed.timeframes, "usual": "60"}
     bb = next(i for i in hello["indicators"] if i["id"] == "bbands")
     assert [i["type"] for i in bb["inputs"]] == ["int", "float", "string", "color"]
     rows = svc.handle("bars", {"symbol": "EURUSD", "tf": "60", "limit": 3})

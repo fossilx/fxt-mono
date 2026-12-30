@@ -2,37 +2,38 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
-from fxtcharts import LABELS
-from fxtcharts.core.feed import timeframes_for
-
 from .names import slugify
-from .sessions import ReplaySession, SessionError, SessionFolder, SessionSpec
-from .sessions.data import SessionData
-from .sources import Source, SourceConfig, SourceError, Sources
-from .trading import Instrument, missing_rates
+from .sessions import (
+    ChartChoice, ReplaySession, SessionError, SessionFolder, SessionSpec, SourceUse, symbol_id,
+)
+from .sessions.data import SessionData, wanted
+from .sources import Cancelled, Report, Source, SourceConfig, SourceError, Sources, SymbolInfo
+from .trading import Instrument, conversion_symbols, missing_rates
 
 
 class ReplayApp:
     def __init__(self, config_dir: Path, data_dir: Path):
-        self.sources = Sources(config_dir / "sources.json")
+        self.plugins_dir = config_dir / "plugins"
+        self.sources = Sources(config_dir / "sources.json", self.plugins_dir, data_dir / "cache")
         self.sessions = SessionFolder(data_dir / "sessions")
+        self._symbols: dict[str, tuple[SourceConfig, list[SymbolInfo]]] = {}      # for search()
 
     # ------------------------------------------------------------------ sources
 
     def test(self, type: str, params: dict[str, Any]) -> str:
         """Open a source with these settings and say what is in it; raises SourceError."""
         symbols = self.sources.open(SourceConfig(id="test", name="test", type=type, params=params)).symbols()
-        years = [y for s in symbols for y in s.years]
-        if not years:
-            raise SourceError("It opened, but it has no currency pairs.")
-        return f"{len(symbols)} symbols, {min(years)} to {max(years)}"
+        if not symbols:
+            raise SourceError("It opened, but it has no symbols.")
+        years = [y for s in symbols for y in s.years or ()]
+        return f"{len(symbols)} symbols" + (f", {min(years)} to {max(years)}" if years else "")
 
     def _opened(self, source_id: str) -> tuple[SourceConfig, Source]:
         config = self.sources.get(source_id)
@@ -41,20 +42,42 @@ class ReplayApp:
         return config, self.sources.open(config)
 
     def choices(self, source_id: str) -> dict[str, Any]:
-        """What a new session can choose from."""
-        _, source = self._opened(source_id)
-        symbols = source.symbols()
+        """What a new session that trades on this source can choose from."""
+        config, source = self._opened(source_id)
+        symbols = [s for s in source.symbols() if s.tradable]
+        if not symbols:
+            raise SourceError(f"{config.name} has nothing that can be traded. Use it for reference in another session.")
         return {
-            "symbols": [s.symbol for s in symbols],
-            "years": {s.symbol: list(s.years) for s in symbols},
-            "timeframes": [{"value": t, "label": LABELS[t]} for t in timeframes_for(source.resolution)],
+            "symbols": [_choice(config, s) for s in symbols],
             "currencies": sorted({c for s in symbols for c in (s.base, s.quote)}),
+            "downloads": source.downloads,
         }
+
+    def search(self, text: str, skip: str = "", limit: int = 40) -> dict[str, Any]:
+        """Symbols of any source but `skip` with `text` in their name or description, the best matches first."""
+        text = text.strip().lower()
+        found: list[tuple[int, SourceConfig, SymbolInfo]] = []
+        problems = []
+        for config in self.sources.configs if text else ():
+            if config.id == skip:
+                continue
+            if self._symbols.get(config.id, (None,))[0] != config:
+                try:
+                    self._symbols[config.id] = config, self.sources.open(config).symbols()
+                except SourceError as exc:
+                    problems.append(f"{config.name}: {exc}")
+                    continue
+            for s in self._symbols[config.id][1]:
+                name = s.symbol.lower()
+                rank = 0 if name.startswith(text) else 1 if text in name else 2 if text in s.description.lower() else 3
+                if rank < 3:
+                    found.append((rank, config, s))
+        found.sort(key=lambda f: f[0])
+        return {"symbols": [_choice(config, s) for _, config, s in found[:limit]], "problems": problems}
 
     def missing_rates(self, source_id: str, currency: str) -> list[str]:
         """Currencies the source can't convert to the account's."""
-        _, source = self._opened(source_id)
-        return missing_rates([Instrument(s.symbol, s.base, s.quote, s.digits) for s in source.symbols()], currency)
+        return missing_rates(_instruments(self._opened(source_id)[1]), currency)
 
     # ------------------------------------------------------------------ sessions
 
@@ -73,42 +96,174 @@ class ReplayApp:
             raise SessionError(f"There is already a session with the slug {slug}.")
         start, end = parse_date(form["start"], "start"), parse_date(form["end"], "end")
         config, source = self._opened(str(form["source"]))
+        charts = [c["symbol"] for c in form["charts"]]
+        picked = [*charts, *form.get("symbols", ())]
         try:
             spec = SessionSpec(
-                name=name, slug=slug, source=config, start=int(start.timestamp()),
+                name=name, slug=slug, start=int(start.timestamp()),
                 end=int((end + timedelta(days=1)).timestamp()),              # the last day is included
+                trading=SourceUse(source=config), references=self._references(config.id, picked),
                 history_days=int(form["history_days"]), rows=int(form["rows"]), cols=int(form["cols"]),
                 charts=form["charts"], account=form["account"])
         except ValidationError as exc:
             raise SessionError(_readable(exc)) from None
-        data = SessionData(source, spec)
+        if source.downloads:
+            spec.trading.symbols = _with_conversions(source, _symbols(config.id, picked), spec.account.currency)
+        opened, _ = self._open_sources(spec)
+        data = SessionData(spec, opened)                                     # complains if a chart can't be shown
         for chart in spec.charts:
-            data.bars(chart.symbol)                                          # complains if the dates have no prices
+            if chart.symbol in data.tradable and not source.downloads:
+                data.bars(chart.symbol)                                      # and if the dates have no prices
         self.sessions.create(spec).close()
         return slug
 
-    def source_problem(self, slug: str) -> str | None:
-        """"changed" or "missing" when the session's source isn't what it was; see Sources.problem."""
-        file = self.sessions.open(slug)
-        try:
-            return self.sources.problem(file.spec.source)
-        finally:
-            file.close()
+    def _references(self, trading: str, picked: Iterable[str], old: Iterable[SourceUse] = ()) -> list[SourceUse]:
+        """`picked` has symbols by their id; those of the trading source are left out."""
+        configs = {use.source.id: use.source for use in old}
+        out = []
+        for source_id in dict.fromkeys(p.partition(":")[0] for p in picked):
+            if source_id == trading:
+                continue
+            config = configs.get(source_id) or self.sources.get(source_id)
+            if config is None:
+                raise SourceError(f"There is no source '{source_id}'.")
+            out.append(SourceUse(source=config, symbols=_symbols(source_id, picked)))
+        return out
 
-    def open(self, slug: str, *, new_settings: bool = False) -> ReplaySession:
-        """`new_settings` switches the session to its source's settings of today; otherwise it keeps its own."""
+    def picked(self, spec: SessionSpec) -> dict[str, Any]:
+        """The symbols that were chosen for a session one by one, to change them."""
+        out = []
+        for use in spec.uses:
+            known: dict[str, SymbolInfo] = {}
+            try:
+                known = {s.symbol: s for s in self.sources.open(use.source).symbols()} if use.symbols else {}
+            except SourceError:
+                pass                                                         # its symbols can still be taken out
+            out += [_choice(use.source, known.get(s) or SymbolInfo(s, "Not available")) for s in use.symbols or ()]
+        return {"trading": spec.trading.source.id, "downloads": spec.trading.symbols is not None, "symbols": out}
+
+    def change_symbols(self, slug: str, picked: list[str]) -> None:
+        """Set a session's reference symbols, and add to the ones it trades if its trading source downloads."""
         file = self.sessions.open(slug)
         try:
             spec = file.spec
-            now = self.sources.get(spec.source.id) if new_settings else None
-            session = ReplaySession(file, self.sources.open(now or spec.source))
-            if now is not None:                                              # only once it has opened
-                session.spec = spec.model_copy(update={"source": now})
-                file.save_spec(session.spec)
+            use, trading = spec.trading, spec.trading.source
+            source = self.sources.open(trading)
+            if use.symbols is not None:                                      # none are removed: they may have trades
+                new = [*use.symbols, *_symbols(trading.id, picked)]
+                use = SourceUse(source=trading, symbols=_with_conversions(source, new, spec.account.currency))
+            references = self._references(trading.id, picked, spec.references)
+            # A chart whose symbol is gone gets one to trade.
+            left = {symbol_id(r.source.id, s) for r in references for s in r.symbols or ()}
+            own = [c.symbol for c in spec.charts if c.symbol.startswith(f"{trading.id}:")]
+            instead = own[0] if own else symbol_id(trading.id, (use.symbols or [i.symbol for i in _instruments(source)])[0])
+            charts = [c if c.symbol in own or c.symbol in left else ChartChoice(symbol=instead, timeframe=c.timeframe)
+                      for c in spec.charts]
+            file.save_spec(spec.model_copy(update={"trading": use, "references": references, "charts": charts}))
+        finally:
+            file.close()
+
+    def _spec(self, slug: str) -> SessionSpec:
+        file = self.sessions.open(slug)
+        try:
+            return file.spec
+        finally:
+            file.close()
+
+    def source_problem(self, slug: str) -> str | None:
+        """"changed" or "missing" when one of the session's sources isn't what it was; see Sources.problem."""
+        found = {self.sources.problem(use.source) for use in self._spec(slug).uses}
+        return "changed" if "changed" in found else "missing" if "missing" in found else None
+
+    # ------------------------------------------------------------------ opening
+
+    def _open_sources(self, spec: SessionSpec) -> tuple[dict[str, Source], list[str]]:
+        """The sources by id, and what is wrong with references that can't be opened."""
+        out, problems = {}, []
+        for use in spec.uses:
+            try:
+                out[use.source.id] = self.sources.open(use.source)
+            except SourceError as exc:
+                if use is spec.trading:
+                    raise
+                problems.append(str(exc))
+        return out, problems
+
+    def to_open(self, slug: str, *, new_settings: bool = False) -> SessionSpec:
+        """The session's settings; `new_settings` gives its sources the ones they have today."""
+        spec = self._spec(slug)
+        return self._renewed(spec) if new_settings else spec
+
+    def _renewed(self, spec: SessionSpec) -> SessionSpec:
+        def renew(use: SourceUse) -> SourceUse:
+            now = self.sources.get(use.source.id)
+            same = now is not None and now.type == use.source.type
+            return use.model_copy(update={"source": now}) if same else use
+        return spec.model_copy(update={"trading": renew(spec.trading), "references": [*map(renew, spec.references)]})
+
+    def downloads(self, spec: SessionSpec) -> bool:
+        """Whether prepare() may have something to do."""
+        try:
+            return any(s.downloads for s in self._open_sources(spec)[0].values())
+        except SourceError:
+            return False                                                     # open() will say what is wrong
+
+    def prepare(self, spec: SessionSpec, report: Report) -> list[str]:
+        """Fetch what the session lacks. Can take minutes, so run it in the background.
+
+        Raises SourceError if the trading source fails, and Cancelled; returns what went wrong with the others.
+        """
+        sources, problems = self._open_sources(spec)
+        needs = {id: w for id, w in wanted(spec).items() if id in sources and sources[id].downloads}
+        for n, (id, w) in enumerate(needs.items()):
+            source = sources[id]
+
+            def part(done: float, text: str, n: int = n, name: str = source.name) -> None:
+                report((n + min(1.0, max(0.0, done))) / len(needs), f"{name}: {text}")
+            try:
+                source.prepare(w, part)
+            except Cancelled:
+                raise
+            except Exception as exc:                                         # a plugin's own code
+                text = str(exc) if isinstance(exc, SourceError) else f"{source.name}: {type(exc).__name__}: {exc}"
+                if id == spec.trading.source.id:
+                    raise SourceError(text) from exc
+                problems.append(text)
+        return problems
+
+    def open(self, slug: str, *, new_settings: bool = False) -> ReplaySession:
+        """`new_settings` switches the session to its sources' settings of today; otherwise it keeps its own."""
+        file = self.sessions.open(slug)
+        try:
+            spec = self._renewed(file.spec) if new_settings else file.spec
+            session = ReplaySession(file, self._open_sources(spec)[0], spec)
+            if new_settings:                                                 # only once it has opened
+                file.save_spec(spec)
             return session
         except Exception:
             file.close()
             raise
+
+
+def _choice(config: SourceConfig, s: SymbolInfo) -> dict[str, Any]:
+    return {"id": symbol_id(config.id, s.symbol), "symbol": s.symbol, "source": config.id, "sourceName": config.name,
+            "description": s.description, "resolution": s.resolution, "years": list(s.years or ())}
+
+
+def _symbols(source_id: str, picked: Iterable[str]) -> list[str]:
+    """Which of the ids are of this source, without its name."""
+    return list(dict.fromkeys(p.partition(":")[2] for p in picked if p.startswith(f"{source_id}:")))
+
+
+def _instruments(source: Source) -> list[Instrument]:
+    return [Instrument(s.symbol, s.base, s.quote, s.digits) for s in source.symbols() if s.tradable]
+
+
+def _with_conversions(source: Source, symbols: list[str], currency: str) -> list[str]:
+    """`symbols` and the pairs that convert their money to the account's."""
+    every = _instruments(source)
+    used = {c for i in every if i.symbol in symbols for c in (i.base, i.quote)}
+    return list(dict.fromkeys([*symbols, *(s for c in sorted(used) for s in conversion_symbols(every, c, currency) or ())]))
 
 
 def parse_date(text: str, which: str) -> datetime:

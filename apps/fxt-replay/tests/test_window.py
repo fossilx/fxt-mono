@@ -1,9 +1,13 @@
 """The real window, driven with a mouse and a keyboard. The tests build on each other, in order."""
 
+import shutil
+from pathlib import Path
+
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
+from conftest import add_toy
 from fxtshell import AppInfo
 
 
@@ -16,6 +20,7 @@ def ui(tmp_path_factory):
         m.delenv("FXTLAKE_DATA", raising=False)
         m.setattr(AppInfo, "config_dir", property(lambda self: base / "config"))
         m.setattr(AppInfo, "data_dir", property(lambda self: base / "data"))
+        add_toy(base / "config", base, m)
         u = Ui()
         yield u
         u.close()
@@ -35,7 +40,7 @@ def test_create_a_session(ui):
     ui.click("createSession")
     assert ui.s is not None, ui.said
     ui.ready()
-    assert ui.js("fxtWorkspace.cells().map(c => c.symbol + ' ' + c.timeframe)") == ["EURUSD 240", "EURUSD 60"]
+    assert ui.js("fxtWorkspace.cells().map(c => c.symbol + ' ' + c.timeframe)") == ["made_up:EURUSD 240", "made_up:EURUSD 60"]
 
 
 def test_a_new_trade_with_stop_and_target(ui):
@@ -78,9 +83,9 @@ def test_dragging_the_stop_of_a_trade(ui):
     assert moved < trade.stop
     ui.drag(ui.lines(f"trade-{trade.id}", "stop")[1], -400)                      # above the price: refused
     assert engine(ui).trade(trade.id).stop == moved and ui.lines(f"trade-{trade.id}", "stop")[1]["price"] == moved
-    ui.s.setExit(trade.id, "target", "")
+    ui.s.setValue("trade", trade.id, "target", "")
     assert engine(ui).trade(trade.id).target is None
-    ui.s.setExit(trade.id, "stop", f"{moved - 0.001:.5f}")
+    ui.s.setValue("trade", trade.id, "stop", f"{moved - 0.001:.5f}")
     assert engine(ui).trade(trade.id).stop == round(moved - 0.001, 5)
 
 
@@ -94,7 +99,7 @@ def test_going_back_asks_first(ui):
     ui.click("stepForward")
     ui.settle()
     trade, = engine(ui).open_trades
-    ui.s.setExit(trade.id, "stop", f"{trade.stop - 0.0005:.5f}")
+    ui.s.setValue("trade", trade.id, "stop", f"{trade.stop - 0.0005:.5f}")
     ui.click("stepBack")
     assert ui.shows("confirmYes") and engine(ui).trade(trade.id).stop != trade.stop
     ui.click("confirmYes")
@@ -125,8 +130,28 @@ def test_reopening(ui):
     assert len(ui.lines(f"trade-{ids[0]}", "entry")) == 2
 
 
+def test_charts_follow_a_theme_chosen_while_closed(ui):
+    look = "(c => [c.layout.background, c.candles.wickUpColor, c.candles.upColor])(fxtWorkspace.getState().charts[0].rendererConfig)"
+    theme = ui.shell.theme
+    before, chart = ui.js(look), dict(theme.chart)
+    assert before == [chart["background"], chart["upCandle"], chart["upCandle"]] and before[0] != theme.c["surface"]
+    ui.js("(fxtWorkspace.cells()[0].chart.renderer.applyConfig({candles: {upColor: '#123456'}}), 0)")
+    assert ui.js(look)[2] == '#123456'
+    ui.wait(1000)                                                                # the layout is saved a moment later
+    ui.home.closeSession()
+    ui.wait(400)
+    theme.select("light")
+    ui.home.askToOpen("london")
+    ui.ready()
+    now = ui.js(look)
+    assert now[:2] == [theme.chart["background"], theme.chart["upCandle"]] != before[:2]
+    assert now[2] == '#123456'                                                    # a color the user picked
+    theme.select("dark")
+    ui.wait(200)
+
+
 def test_a_long_move_with_an_open_trade(ui):
-    ui.s.setExit(ui.s.openIds[0], "stop", "")
+    ui.s.setValue("trade", ui.s.openIds[0], "stop", "")
     assert ui.s.player.goTo("2025-06-02 12:00") == "" and ui.s.player.travelling
     ui.until(lambda: not ui.s.player.travelling, what="arrived")
     ui.settle()
@@ -143,12 +168,106 @@ def test_risk_sizing(ui):
 
 
 def test_another_symbol(ui):
-    ui.s.charts.activeChart("USDJPY", "60")
+    ui.s.charts.activeChart("made-up:USDJPY", "60")
     v = ui.s.ticket.view
     assert v["symbol"] == "USDJPY" and v["stop"] == "" and len(v["bid"].split(".")[1]) == 3
     ui.s.ticket.setMode("lots")
     ui.s.ticket.place()
     assert len(ui.s.openIds) == 2 and ui.s.openTrades[str(ui.s.openIds[1])]["symbol"] == "USDJPY"
+
+
+def test_a_pending_order(ui):
+    ui.s.message.connect(ui.said.append)
+    for trade in engine(ui).open_trades:
+        ui.s.closeTrade(trade.id, ui.s.lotsOf(trade.id, 100), "")
+    ui.s.charts.activeChart("made-up:EURUSD", "60")
+    ui.wait(100)
+    ui.click("atPrice")
+    ui.click("stopAdd")
+    v = ui.s.ticket.view
+    assert v["type"] == "limit" and float(v["stop"]) < float(v["price"]) < float(v["ask"])
+    ui.click("sellSide")                                                         # the same price is now a stop order
+    assert ui.s.ticket.view["type"] == "stop" and float(ui.s.ticket.view["stop"]) > float(v["price"])
+    ui.click("buySide")
+    room = ui.s.ticket._price - ui.s.ticket._exits["stop"]
+    ui.drag(ui.lines("ticket", "entry")[0], 20)                                  # the stop comes along
+    assert ui.s.ticket._price < float(v["price"])
+    assert ui.s.ticket._price - ui.s.ticket._exits["stop"] == pytest.approx(room, abs=2e-5)
+    ui.click("placeTrade")
+    order, = engine(ui).orders
+    assert order.type == "limit" and not ui.lines("ticket", "entry") and not ui.s.ticket.view["pending"]
+    ui.drag(ui.lines(f"order-{order.id}", "entry")[0], 15)
+    moved, = engine(ui).orders
+    assert moved.price < order.price and moved.price - moved.stop == pytest.approx(order.price - order.stop, abs=2e-5)
+    ui.type(f"order{order.id}units", "0.5")
+    assert engine(ui).orders[0].units == 50_000
+    ui.type(f"order{order.id}price", "2")                                        # above the market: refused
+    assert engine(ui).orders[0].price == moved.price and "below" in ui.said[-1]
+
+
+def test_the_note_box(ui):
+    order, = engine(ui).orders
+    ui.s.setValue("order", order.id, "target", f"{order.price + 0.01:.5f}")
+    ui.wait(100)
+    assert "target to" in ui.s.noteBox["text"] and ui.shows("noteBox")
+    ui.click("changeNote")
+    for c in "why not":
+        QTest.keyClick(ui.shell.window, c)
+    first = engine(ui).events[-1].seq
+    ui.s.setValue("order", order.id, "target", "")                               # the next change keeps what was typed
+    ui.wait(100)
+    assert next(e for e in engine(ui).events if e.seq == first).note == "why not"
+    assert "target removed" in ui.s.noteBox["text"]
+    ui.click("skipNote")
+    assert not ui.shows("noteBox") and engine(ui).events[-1].note == ""
+    assert any(e.note == "why not" for e in ui.s._session.file.events())
+
+
+def test_an_order_is_filled(ui):
+    order, = engine(ui).orders
+    price = engine(ui).quote(order.symbol).ask - 0.0001
+    ui.s.setValue("order", order.id, "price", f"{price:.5f}")
+    ui.s.player.step = "15"
+    for _ in range(40):
+        if ui.s.openIds:
+            break
+        ui.click("stepForward")
+        ui.settle()
+    assert ui.s.orderIds == [] and any("order filled at" in t for t in ui.said)
+
+
+def test_trailing_and_closing_a_part(ui):
+    if not ui.s.openIds:                                                         # its stop may have been hit already
+        ui.click("placeTrade")
+    trade = engine(ui).open_trades[0]
+    ui.type(f"trade{trade.id}trail", "20")
+    trade = engine(ui).trade(trade.id)
+    assert trade.trail == pytest.approx(0.002) and trade.stop
+    ui.s.setValue("trade", trade.id, "stop", "")                                 # refused while it trails
+    assert engine(ui).trade(trade.id).stop == trade.stop
+    ui.click(f"closeTrade{trade.id}")
+    ui.click("close50")
+    ui.click("confirmClose")
+    left = engine(ui).trade(trade.id)
+    assert left.open_units == trade.units // 2 and ui.shows("banked")
+    ui.wait(300)
+    ui.click(f"closeTrade{trade.id}")
+    ui.type("closeSize", "9")
+    ui.click("confirmClose")                                                     # more than there is
+    assert engine(ui).trade(trade.id).open_units == left.open_units
+    ui.click("close100")
+    ui.click("confirmClose")
+    assert not engine(ui).trade(trade.id).is_open
+
+
+def test_cancelling_an_order(ui):
+    ui.click("atPrice")
+    ui.click("placeTrade")
+    order, = engine(ui).orders
+    ui.click(f"cancelOrder{order.id}")
+    assert engine(ui).orders == [] and "cancelled" in ui.s.noteBox["text"]
+    ui.s.answerNote(ui.s.noteBox["seq"], "changed my mind")
+    assert engine(ui).events[-1].note == "changed my mind" and not ui.s.noteBox
 
 
 def test_the_new_session_form_leaves_the_open_one_alone(ui):
@@ -176,7 +295,95 @@ def test_sources(ui):
     ui.click("confirmYes")
     assert ui.s is not None, ui.said
     ui.ready()
-    assert ui.s._session.spec.source.params == {"spread": 3.0}
+    assert ui.s._session.spec.trading.source.params == {"spread": 3.0}
+
+
+CHARTS = "fxtWorkspace.cells().map(c => c.symbol + ' ' + c.timeframe)"
+
+
+def test_a_session_with_a_downloaded_reference(ui, monkeypatch):
+    ui.home.closeSession()
+    ui.wait(300)
+    assert ui.home.saveSource("", "Indices", "toy", "{}") == ""
+    monkeypatch.setenv("TOY_WAIT", "3")
+    ui.click("newSession")
+    ui.type("sessionName", "Mixed")
+    ui.type("startDate", "2025-03-03")
+    ui.type("endDate", "2025-03-28")
+    ui.type("symbolSearch", "500")
+    ui.click("found0")
+    assert not ui.shows("found0")
+    ui.click("createSession")
+    ui.until(lambda: ui.home.download, what="download started")
+    ui.until(lambda: ui.shows("downloadText"), what="the bar")
+    assert ui.home.createSession("{}") and ui.s is None                         # one at a time
+    ui.click("stopDownload")
+    ui.until(lambda: not ui.home.download, what="stopped")
+    assert ui.s is None and "stopped" in ui.said[-1] and not ui.shows("stopDownload")
+    monkeypatch.setenv("TOY_WAIT", "0")
+    ui.home.askToOpen("mixed")                                                   # goes on where it was
+    ui.until(lambda: ui.s is not None, what="opened")
+    ui.ready()
+
+
+def test_a_reference_chart(ui):
+    ui.js("(fxtWorkspace.cells()[1].chart.setMarket({symbol: 'indices:^SPX', timeframe: '60'}), 0)")
+    ui.until(lambda: ui.js(CHARTS)[1].endswith(" D"), what="its lowest timeframe")   # it has no hourly bars
+    assert ui.js(CHARTS) == ["made_up:EURUSD 240", "indices:^SPX D"]
+    ui.s.charts.activeChart("indices:^SPX", "1D")
+    ui.wait(200)
+    assert ui.shows("referenceOnly") and not ui.shows("placeTrade")
+    feed = ui.s._session.feed
+    ui.s.player.step = "1D"
+    for _ in range(3):
+        ui.click("stepForward")
+        ui.settle()
+    ui.js("(fxtWorkspace.cells()[1].chart.addNativeIndicator('fxt.sma'), 0)")
+    ui.until(lambda: ui.js("[...fxtIndicators].some(i => i.held && !i.busy)"), what="an indicator on it")
+    assert ui.js("[...fxtIndicators].map(i => i.ctx.bars().at(-1).time)[0]") == feed.bars("indices:^SPX", "1D").time[-1] * 1000
+    ui.s.charts.activeChart("made-up:EURUSD", "240")
+    ui.wait(100)
+    ui.click("placeTrade")
+    assert engine(ui).open_trades[0].symbol == "made-up:EURUSD"
+    assert len(ui.lines("trade-1", "entry")) == 1                                # not on the index
+    ui.wait(900)
+    ui.click("stepBack")
+    ui.click("confirmYes") if ui.shows("confirmYes") else None
+    ui.settle()
+    assert ui.js(CHARTS) == ["made_up:EURUSD 240", "indices:^SPX D"]            # also after loading again
+    ui.home.closeSession()
+    ui.wait(300)
+    ui.home.askToOpen("mixed")
+    ui.until(lambda: ui.s is not None, what="opened")
+    ui.ready()
+    assert ui.js(CHARTS) == ["made_up:EURUSD 240", "indices:^SPX D"]
+
+
+def test_changing_the_reference_symbols(ui):
+    ui.home.closeSession()
+    ui.wait(300)
+    ui.click("symbols-mixed")
+    ui.type("symbolSearch", "volat")
+    ui.click("found0")
+    ui.click("saveSymbols")
+    ui.until(lambda: ui.s is not None, what="opened")
+    ui.ready()
+    assert "indices:^VIX" in ui.s._session.feed.instruments
+    assert ui.home.changeSymbols("mixed", []) == ""                              # its chart gets another symbol
+    ui.until(lambda: ui.s is not None, what="opened")
+    ui.ready()
+    assert ui.js(CHARTS)[1].startswith("made_up:EURUSD")
+
+
+def test_a_session_of_the_first_version(ui):
+    ui.home.closeSession()
+    ui.wait(300)
+    shutil.copy(Path(__file__).with_name("first-version.fxr"), ui.home._app.sessions.path)
+    ui.home.saveSource("made-up", "Made-up prices", "synthetic", "{}")
+    ui.home.askToOpen("first-version")
+    ui.ready()
+    assert ui.js(CHARTS) == ["made_up:GBPUSD 240", "made_up:USDJPY 15"]
+    assert len(ui.lines(f"trade-{ui.s.openIds[0]}", "entry")) == 1
 
 
 def test_no_warnings(ui):

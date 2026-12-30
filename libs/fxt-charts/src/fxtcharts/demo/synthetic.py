@@ -36,7 +36,6 @@ def market_minutes(start: datetime = START, end: datetime = END) -> np.ndarray:
 
 class SyntheticSource:
     name = "Synthetic data"
-    resolution = 60
 
     def __init__(self) -> None:
         self._pairs = {p[0]: p for p in PAIRS}

@@ -1,5 +1,7 @@
 import os
+import shutil
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import polars as pl
@@ -36,3 +38,17 @@ def lake_root(tmp_path_factory):
                 folder.mkdir(parents=True)
                 data.write_parquet(folder / f"{symbol}-{year}.parquet")
     return root
+
+
+@pytest.fixture
+def toy(tmp_path, monkeypatch):
+    """Puts the toy plugin in the config folder that tests use. Gives what it "downloaded" so far."""
+    log = add_toy(tmp_path / "config", tmp_path, monkeypatch)
+    return lambda: log.read_text().splitlines() if log.exists() else []
+
+
+def add_toy(config, base, monkeypatch):
+    (config / "plugins").mkdir(parents=True)
+    shutil.copy(Path(__file__).with_name("toy_plugin.py"), config / "plugins" / "toy.py")
+    monkeypatch.setenv("TOY_LOG", str(base / "toy.log"))
+    return base / "toy.log"

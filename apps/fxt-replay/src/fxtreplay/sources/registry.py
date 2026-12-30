@@ -3,25 +3,33 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from ..names import free_slug, write_text
+from ..names import free_slug, slugify, write_text
+from ..plugins import load_plugins
 from .base import Source, SourceConfig, SourceError, SourceType
-from .lake import LakeType, default_lake
-from .synthetic import SyntheticType
+from .lake import default_lake
 
 _CONFIGS = TypeAdapter(list[SourceConfig])
 
 
 class Sources:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, plugins: Path | None = None, cache: Path | None = None):
+        """`plugins` is the folder with the user's own; `cache` is where the types that download get theirs."""
         self.path = path
+        self.cache = cache or path.parent / "cache"
         self.warning: str | None = None
         self.types: dict[str, SourceType] = {}
-        for t in (LakeType(), SyntheticType()):
-            self.register(t)
+        self.plugins = load_plugins(plugins)
+        for n, p in enumerate(self.plugins):
+            try:
+                for t in p.plugin.source_types() if p.plugin else ():
+                    self.register(t)
+            except Exception as exc:                        # a plugin's own code
+                self.plugins[n] = replace(p, problem=f"{type(exc).__name__}: {exc}")
         self._configs = self._load()
 
     def register(self, source_type: SourceType) -> None:
@@ -91,7 +99,13 @@ class Sources:
 
     def open(self, config: SourceConfig) -> Source:
         t = self._type(config.type)
-        return t.open(config.name, t.Params.model_validate(self._valid(config.type, config.params)))
+        params = t.Params.model_validate(self._valid(config.type, config.params))
+        try:
+            return t.open(config.name, params, self.cache / slugify(config.type))
+        except SourceError:
+            raise
+        except Exception as exc:                            # a plugin's own code
+            raise SourceError(f"{config.name} can't be opened. {type(exc).__name__}: {exc}") from exc
 
     def problem(self, saved: SourceConfig) -> str | None:
         """How a session's source differs from what is set up now: "missing", "changed" or None."""

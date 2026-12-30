@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import numpy as np
@@ -5,6 +6,7 @@ import pytest
 
 from fxtcharts.core.bars import NEW_YORK, TIMEFRAMES, Bars
 from fxtcharts.core.feed import ReplayFeed
+from fxtcharts.core.source import Instrument
 
 
 def ts(*args):
@@ -90,13 +92,13 @@ def test_ranges(feed):
 class Hourly:
     """A source that only has 1-hour bars."""
 
-    name, resolution = "hourly", 3600
+    name = "hourly"
 
     def __init__(self, base):
         self.base = base
 
     def instruments(self):
-        return self.base.instruments()
+        return [replace(i, resolution=3600) for i in self.base.instruments()]
 
     def bars(self, symbol):
         from fxtcharts.core.bars import Series
@@ -163,3 +165,68 @@ def test_months_are_calendar_months_of_whole_sessions(source):
     assert inside.sum() == 21
     assert (months.open[march], months.close[march]) == (days.open[inside][0], days.close[inside][-1])
     assert (months.high[march], months.low[march]) == (days.high[inside].max(), days.low[inside].min())
+
+
+class Mixed:
+    """Minutes of forex next to days of a stock index, and a symbol without any bars."""
+
+    name = "mixed"
+
+    def __init__(self, base):
+        self.base = base
+        self.days = np.arange(ts(2025, 2, 3), ts(2025, 4, 1), 86_400)
+        self.days = self.days[(self.days // 86_400 + 3) % 7 < 5]                 # Monday to Friday
+
+    def instruments(self):
+        return [replace(self.base.instruments()[0], source="lake"),
+                Instrument("EURUSD", "Another one", 2, source="web", resolution=86_400),
+                Instrument("EMPTY", "Nothing", 2, source="web", resolution=3600)]
+
+    def bars(self, id):
+        if id == "lake:EURUSD":
+            return self.base.bars("EURUSD")
+        if id == "web:EMPTY":
+            return Bars(*[np.array([], dtype=np.int64)], *[np.array([])] * 5)
+        n = np.arange(len(self.days), dtype=float)
+        return Bars(self.days, n, n + 2, n - 2, n + 1, n * 0 + 1)
+
+
+def test_sources_with_different_resolutions(source):
+    feed = ReplayFeed(Mixed(source), ts(2025, 3, 12, 12, 0))
+    assert list(feed.instruments) == ["lake:EURUSD", "web:EURUSD", "web:EMPTY"]
+    assert feed.timeframes == list(TIMEFRAMES) == feed.steps
+    assert feed.timeframes_of("web:EURUSD") == ["1D", "1W", "1M"]
+    with pytest.raises(ValueError, match="web:EURUSD has no 60 bars"):
+        feed.bars("web:EURUSD", "60")
+    same(feed.bars("lake:EURUSD", "60"), ReplayFeed(source, feed.cursor).bars("EURUSD", "60"))
+
+
+def test_a_day_is_hidden_until_it_is_over(source):
+    feed = ReplayFeed(Mixed(source), ts(2025, 3, 12, 23, 59))
+    assert feed.bars("web:EURUSD", "1D").time[-1] == ts(2025, 3, 11)
+    week = feed.bars("web:EURUSD", "1W")
+    assert week.time[-1] == ts(2025, 3, 10) and week.close[-1] == feed.price("web:EURUSD")  # Monday and Tuesday
+    before = feed.cursor
+    assert len(feed.changed("web:EURUSD", "1D", before)) == 0
+    feed.advance(ts(2025, 3, 13))
+    assert feed.changed("web:EURUSD", "1D", before).time.tolist() == [ts(2025, 3, 12)]
+    assert feed.bars("web:EURUSD", "1M").time.tolist() == [ts(2025, 2, 1), ts(2025, 3, 1)]
+    friday, monday = ts(2025, 3, 14), ts(2025, 3, 17)
+    feed.advance(monday + 86_400)
+    assert feed.bars("web:EURUSD", "1W").time.tolist()[-2:] == [ts(2025, 3, 10), monday]
+    assert friday in feed.bars("web:EURUSD", "1D").time
+
+
+def test_a_symbol_without_bars_stays_empty(source):
+    feed = ReplayFeed(Mixed(source), ts(2025, 3, 12, 12, 0))
+    before = feed.cursor
+    feed.step("60")
+    for tf in ("60", "1D", "1M"):
+        assert len(feed.bars("web:EMPTY", tf)) == len(feed.changed("web:EMPTY", tf, before)) == 0
+    assert feed.price("web:EMPTY") is None
+
+
+def test_short_names_of_sources():
+    for bad in ("My lake", "a:b", "a_b", "-a"):
+        with pytest.raises(ValueError):
+            Instrument("X", "", 2, source=bad)

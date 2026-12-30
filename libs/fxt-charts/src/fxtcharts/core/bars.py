@@ -93,9 +93,9 @@ class Series:
         self.tf = tf
         ids = bucket_ids(base.time, tf)
         # index of the first base bar in every bar, plus the end
-        self.first = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]])
+        self.first = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]][:len(ids)])
         self.stop = np.r_[self.first[1:], len(base)]
-        self.full = Bars(
+        self.full = base if not len(base) else Bars(
             self._times(ids), base.open[self.first],
             np.maximum.reduceat(base.high, self.first), np.minimum.reduceat(base.low, self.first),
             base.close[self.stop - 1], np.add.reduceat(base.volume, self.first),

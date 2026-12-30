@@ -19,14 +19,14 @@ SOURCE = SourceConfig(id="made-up", name="Made-up prices", type="synthetic")
 
 
 def spec(**changes) -> SessionSpec:
-    values = {"name": "London", "slug": "london", "source": SOURCE, "start": START, "end": START + 30 * DAY,
-              "history_days": 60, "rows": 1, "cols": 2, "charts": [{"symbol": "GBPUSD"}, {"symbol": "EURUSD"}]}
+    values = {"name": "London", "slug": "london", "trading": {"source": SOURCE}, "start": START, "end": START + 30 * DAY,
+              "history_days": 60, "rows": 1, "cols": 2, "charts": [{"symbol": "made-up:GBPUSD"}, {"symbol": "made-up:EURUSD"}]}
     return SessionSpec(**{**values, **changes})
 
 
 @pytest.fixture(scope="module")
 def prices():
-    return Synthetic("Made-up prices", SyntheticParams())
+    return {"made-up": Synthetic("Made-up prices", SyntheticParams())}
 
 
 @pytest.fixture
@@ -100,8 +100,8 @@ def test_files_that_cannot_be_opened(folder):
 
 def test_a_failed_save_changes_nothing(folder, prices):
     session = ReplaySession(folder.create(spec()), prices)
-    with session.trading("EURUSD") as engine:
-        engine.open_trade("EURUSD", Side.BUY, 1000)
+    with session.trading("made-up:EURUSD") as engine:
+        engine.open_trade("made-up:EURUSD", Side.BUY, 1000)
     good = session.file.events()
     with pytest.raises(Exception):
         session.file.save(1, [*good, object()], 9)
@@ -114,21 +114,21 @@ def test_a_failed_save_changes_nothing(folder, prices):
 def test_the_clock_stays_inside_the_session(folder, prices):
     s = ReplaySession(folder.create(spec()), prices)
     assert s.feed.cursor == START == s.feed.seek(0)
-    assert len(s.feed.bars("EURUSD", "1D")) > 35                        # history before the start
+    assert len(s.feed.bars("made-up:EURUSD", "1D")) > 35                        # history before the start
     assert s.feed.seek(START * 2) <= START + 30 * DAY and s.feed.at_end
-    assert list(s.data.symbols)[:2] == ["GBPUSD", "EURUSD"]
+    assert list(s.data.symbols)[:2] == ["made-up:GBPUSD", "made-up:EURUSD"]
     s.close()
 
 
 def test_trades_survive_reopening(folder, prices):
     s = ReplaySession(folder.create(spec()), prices)
     s.feed.step("60")
-    with s.trading("EURUSD") as e:
-        price = e.quote("EURUSD").ask
-        e.open_trade("EURUSD", Side.BUY, 10_000, stop=price - 0.0100, trail=0.0100, tags=["a"], note="why")
-    with s.trading("USDJPY") as e:
-        low = e.quote("USDJPY").bid - 0.05
-        e.place_order("USDJPY", Side.BUY, EntryType.LIMIT, 5_000, low, stop=low - 1)
+    with s.trading("made-up:EURUSD") as e:
+        price = e.quote("made-up:EURUSD").ask
+        e.open_trade("made-up:EURUSD", Side.BUY, 10_000, stop=price - 0.0100, trail=0.0100, tags=["a"], note="why")
+    with s.trading("made-up:USDJPY") as e:
+        low = e.quote("made-up:USDJPY").bid - 0.05
+        e.place_order("made-up:USDJPY", Side.BUY, EntryType.LIMIT, 5_000, low, stop=low - 1)
     for _ in range(40):
         s.feed.step("15")
     s.file.save_layout("{}")
@@ -146,8 +146,8 @@ def test_trades_survive_reopening(folder, prices):
 
 def test_a_crash_loses_nothing(folder, prices):
     s = ReplaySession(folder.create(spec()), prices)
-    with s.trading("EURUSD") as e:
-        e.open_trade("EURUSD", Side.SELL, 1000)
+    with s.trading("made-up:EURUSD") as e:
+        e.open_trade("made-up:EURUSD", Side.SELL, 1000)
     s.feed.step("60")
     copy = folder.file("copy")                                          # what is on disk without closing
     for end in ("", "-wal"):
@@ -161,8 +161,8 @@ def test_a_crash_loses_nothing(folder, prices):
 def test_rewinding_asks_first_and_keeps_what_was_undone(folder, prices):
     s = ReplaySession(folder.create(spec()), prices)
     s.feed.step("60")
-    with s.trading("EURUSD") as e:
-        e.open_trade("EURUSD", Side.BUY, 1000)
+    with s.trading("made-up:EURUSD") as e:
+        e.open_trade("made-up:EURUSD", Side.BUY, 1000)
     opened = s.feed.cursor
     s.feed.step("60")
     assert s.undone_by(s.feed.previous("60")) == []                     # back to where it was opened
@@ -173,8 +173,8 @@ def test_rewinding_asks_first_and_keeps_what_was_undone(folder, prices):
     assert s.engine.events == s.file.events() == [] and s.engine.balance == 10_000
     undone, = s.file.undone()
     assert (undone.left_at, undone.went_to) == (opened * 1000, START * 1000) and len(undone.events) == 1
-    with s.trading("EURUSD") as e:
-        assert e.open_trade("EURUSD", Side.BUY, 1000).id > 1            # numbers are never used again
+    with s.trading("made-up:EURUSD") as e:
+        assert e.open_trade("made-up:EURUSD", Side.BUY, 1000).id > 1            # numbers are never used again
     s.close()
     again = ReplaySession(folder.open("london"), prices)
     assert len(again.engine.events) == 1 and len(again.file.undone()) == 1
@@ -186,17 +186,17 @@ def test_steps_and_one_jump_give_the_same_trades(folder, prices):
     results = []
     for slug, tf in (("small", "5"), ("large", None)):
         s = ReplaySession(folder.create(spec(slug=slug)), prices)
-        with s.trading("EURUSD", "USDJPY") as e:
-            q = e.quote("EURUSD")
-            e.open_trade("EURUSD", Side.BUY, 10_000, stop=q.bid - 0.0040, target=q.bid + 0.0030, trail=0.0040)
-            q = e.quote("USDJPY")
-            e.place_order("USDJPY", Side.SELL, EntryType.LIMIT, 10_000, q.bid + 0.2, stop=q.bid + 0.7)
+        with s.trading("made-up:EURUSD", "made-up:USDJPY") as e:
+            q = e.quote("made-up:EURUSD")
+            e.open_trade("made-up:EURUSD", Side.BUY, 10_000, stop=q.bid - 0.0040, target=q.bid + 0.0030, trail=0.0040)
+            q = e.quote("made-up:USDJPY")
+            e.place_order("made-up:USDJPY", Side.SELL, EntryType.LIMIT, 10_000, q.bid + 0.2, stop=q.bid + 0.7)
         end = START + 5 * DAY
         while tf and s.feed.cursor < end:
             s.feed.step(tf)
         s.feed.seek(end)
         results.append([(x.kind, x.trade, x.new) for x in s.engine.events if x.kind is not Kind.TRADE_TRAILED])
-        assert s.engine.quotes["EURUSD"] == s.data.quote("EURUSD", s.feed.cursor)
+        assert s.engine.quotes["made-up:EURUSD"] == s.data.quote("made-up:EURUSD", s.feed.cursor)
         s.close()
     assert results[0] == results[1] and len(results[0]) >= 3
 
@@ -206,7 +206,7 @@ def test_random_use_with_reopening(folder, prices):
     rng = random.Random(5)
     folder.create(spec()).close()
     s = ReplaySession(folder.open("london"), prices)
-    symbols = ["EURUSD", "USDJPY", "EURJPY", "GBPUSD"]
+    symbols = ["made-up:EURUSD", "made-up:USDJPY", "made-up:EURJPY", "made-up:GBPUSD"]
     for n in range(400):
         what = rng.random()
         if what < 0.5:
@@ -243,16 +243,16 @@ def test_listeners_hear_about_moves_and_trades(folder, prices):
     heard = []
     s.listen(lambda: heard.append(s.engine.now))
     s.feed.step("5")
-    with s.trading("EURUSD") as e:
-        e.open_trade("EURUSD", Side.BUY, 1000)
+    with s.trading("made-up:EURUSD") as e:
+        e.open_trade("made-up:EURUSD", Side.BUY, 1000)
     assert len(heard) == 2 and heard[0] == s.feed.cursor * 1000
     s.close()
 
 
 def test_duplicate(folder, prices):
     s = ReplaySession(folder.create(spec()), prices)
-    with s.trading("EURUSD") as e:
-        e.open_trade("EURUSD", Side.BUY, 1000)
+    with s.trading("made-up:EURUSD") as e:
+        e.open_trade("made-up:EURUSD", Side.BUY, 1000)
     s.feed.step("60")
     events, clock = s.engine.events, s.engine.now
     s.close()
@@ -268,8 +268,8 @@ def test_currencies_without_a_rate(folder, prices):
     s = ReplaySession(folder.create(spec(account=AccountChoice(currency="SEK"))), prices)
     assert "USD" in s.missing_rates()
     with pytest.raises(TradingError):
-        with s.trading("EURUSD") as e:
-            e.open_trade("EURUSD", Side.BUY, 1000)
+        with s.trading("made-up:EURUSD") as e:
+            e.open_trade("made-up:EURUSD", Side.BUY, 1000)
     s.close()
     fixed = AccountChoice(fixed_rates={"JPY": 0.007})
     s = ReplaySession(folder.create(spec(slug="b", account=fixed)), prices)
@@ -289,15 +289,15 @@ def test_on_a_lake_ticks_decide(folder, lake_root):
     """Stop and target in the same minute: with ticks the result isn't a guess."""
     first = int(LAKE_START.timestamp())
     s = ReplaySession(folder.create(spec(start=first + 3600, end=first + 4 * DAY, cols=1,
-                                         charts=[{"symbol": "USDJPY"}])),
-                      LakeSource("Lake", LakeParams(root=str(lake_root))))
+                                         charts=[{"symbol": "made-up:USDJPY"}])),
+                      {"made-up": LakeSource("Lake", LakeParams(root=str(lake_root)))})
     reads = []
-    real = s.data.source.ticks
-    s.data.source.ticks = lambda *a: reads.append(a) or real(*a)
+    real = s.data.sources["made-up"].ticks
+    s.data.sources["made-up"].ticks = lambda *a: reads.append(a) or real(*a)
     for _ in range(30):
-        with s.trading("USDJPY") as e:
-            q = e.quote("USDJPY").bid
-            e.open_trade("USDJPY", Side.BUY, 1000, stop=q - 0.003, target=q + 0.003)
+        with s.trading("made-up:USDJPY") as e:
+            q = e.quote("made-up:USDJPY").bid
+            e.open_trade("made-up:USDJPY", Side.BUY, 1000, stop=q - 0.003, target=q + 0.003)
         s.feed.step("30")
     assert len(s.engine.closed_trades) >= 29 and reads and s.warning is None
     for t in s.engine.closed_trades:
@@ -307,11 +307,11 @@ def test_on_a_lake_ticks_decide(folder, lake_root):
 
     def broken(*_):
         raise SourceError("the ticks can't be read")
-    s.data.source.ticks = broken
+    s.data.sources["made-up"].ticks = broken
     for _ in range(40):
-        with s.trading("USDJPY") as e:
-            q = e.quote("USDJPY").bid
-            e.open_trade("USDJPY", Side.BUY, 1000, stop=q - 0.003, target=q + 0.003)
+        with s.trading("made-up:USDJPY") as e:
+            q = e.quote("made-up:USDJPY").bid
+            e.open_trade("made-up:USDJPY", Side.BUY, 1000, stop=q - 0.003, target=q + 0.003)
         s.feed.step("30")
     assert "ticks" in s.warning and s.engine.now == s.feed.cursor * 1000    # it went on with the bars
     s.close()

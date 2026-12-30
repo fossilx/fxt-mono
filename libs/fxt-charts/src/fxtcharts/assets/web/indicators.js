@@ -43,7 +43,7 @@ window.registerPythonIndicators = (host, specs) => {
             let answer;
             try {
                 answer = await host.request("indicator", {
-                    id: this.spec.id, symbol: ctx.symbol.split(":").pop(), tf: ctx.timeframe,
+                    id: this.spec.id, symbol: host.idOf(ctx.symbol), tf: ctx.timeframe,
                     params: this.inputs, start, end, since: fresh ? null : this.held.last });
             } catch (e) {
                 if (run === this.run) host.call("pageError", `${this.spec.title}: ${e.message}`);
