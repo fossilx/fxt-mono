@@ -26,7 +26,7 @@
     const marks = window.createMarks(host);                      // before the charts: its mouse handlers come first
     hello.marks.forEach(marks.set);
 
-    const TF = { D: "1D", W: "1W" };                             // the library's short spellings
+    const TF = { D: "1D", W: "1W", M: "1M" };                             // the library's short spellings
     const keyOf = (symbol, tf) => symbol + "|" + (TF[tf] || tf);
     const toBar = r => ({ time: r[0], open: r[1], high: r[2], low: r[3], close: r[4], volume: r[5] });
 

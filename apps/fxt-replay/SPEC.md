@@ -126,7 +126,7 @@ strategy in place of the user, so it must never depend on the interface.
 
 1. `trading/`, with thorough tests of the fill rules (done)
 2. `sources/` and `sessions/` (done)
-3. Home and session screens; market orders, lines, closing
+3. Home and session screens; market orders, lines, closing (done)
 4. Limit and stop entries, trailing stops, partial closes, rewinding
 5. Closed trades, stats, trade history
 6. Plugins

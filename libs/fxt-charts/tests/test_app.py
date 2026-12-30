@@ -151,3 +151,17 @@ def test_long_settings_pages_show_a_scroll_bar(app):
         const e = look(document); return [e.scrollHeight > e.clientHeight, e.offsetWidth - e.clientWidth] })()""")
     app.js("fxtWorkspace.chart.renderer.closeDialogs(), 0")
     assert bar[0] and bar[1] > 0
+
+
+def test_a_monthly_chart(app):
+    app.js("fxtWorkspace.cell('c1').chart.setMarket({symbol: 'AUDUSD', timeframe: '1M'}), 0")
+    drawn(app)
+    app.until(lambda: app.charts.activeTimeframe == "1M", what="the app hears about it")
+    app.player.goTo("2025-01-30 12:00")
+    drawn(app)
+    for _ in range(4):                                              # into February
+        app.feed.step("1D")
+        drawn(app)
+    assert_matches_python(app)
+    newest = next(h["bars"][-1][0] for h in app.js(HELD) if h["tf"] in ("1M", "M"))
+    assert newest == 1738368000000                                  # 1 February 2025

@@ -74,6 +74,12 @@ def conversion_symbols(instruments: Iterable[Instrument], currency: str, home: s
     return None
 
 
+def missing_rates(instruments: Iterable[Instrument], home: str) -> list[str]:
+    """Currencies that can't be converted to `home`: trading them needs a fixed rate."""
+    every = list(instruments)
+    return sorted({c for i in every for c in (i.base, i.quote) if conversion_symbols(every, c, home) is None})
+
+
 def profit(trade_side: Side, entry: float, price: float, units: int, rate: float) -> float:
     return (price - entry) * trade_side.sign * units * rate
 

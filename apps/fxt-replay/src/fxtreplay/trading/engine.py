@@ -92,6 +92,10 @@ class TradeEngine:
         """Of the open part, at the current price and before the commission for closing."""
         return self._profit(trade, self.quote(trade.symbol).to_close(trade.side), trade.open_units)
 
+    def rate(self, currency: str) -> float:
+        """What one unit of `currency` is worth in the account's."""
+        return self._rates.to_account(currency)
+
     def open_stats(self) -> OpenStats:
         trades = self.open_trades
         margin = risk = 0.0

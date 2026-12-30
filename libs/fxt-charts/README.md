@@ -126,7 +126,7 @@ A value may only use its own bar and earlier ones; the tests check that for ever
 ## Known limits
 
 - Daily and weekly bars carry the time they open (17:00 New York, as in fxt-journal), so Monday's bar
-  is labelled Sunday.
+  is labelled Sunday. Monthly bars are calendar months and carry the first day of theirs.
 - `ReplayFeed` holds a symbol's whole base history in memory.
 - On Heikin Ashi charts, Python indicators still use the real candles.
 

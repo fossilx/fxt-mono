@@ -2,7 +2,8 @@
 
 Conventions match fxt-journal: times are UTC and mark a bar's open, intraday buckets are
 UTC-aligned and labelled with their first real bar, daily bars are forex sessions (17:00 to 17:00
-New York) and weekly bars run from the Sunday open to the Friday close.
+New York) and weekly bars run from the Sunday open to the Friday close. Monthly bars hold the daily
+bars that end in a calendar month and are labelled with its first day.
 """
 
 from __future__ import annotations
@@ -20,14 +21,15 @@ DAY = 86_400
 
 # Keys are the chart library's own notation; values are minutes for intraday timeframes.
 TIMEFRAMES: dict[str, int | None] = {
-    "1": 1, "5": 5, "15": 15, "30": 30, "60": 60, "240": 240, "1D": None, "1W": None,
+    "1": 1, "5": 5, "15": 15, "30": 30, "60": 60, "240": 240, "1D": None, "1W": None, "1M": None,
 }
-LABELS = {"1": "1m", "5": "5m", "15": "15m", "30": "30m", "60": "1H", "240": "4H", "1D": "1D", "1W": "1W"}
+LABELS = {"1": "1m", "5": "5m", "15": "15m", "30": "30m", "60": "1H", "240": "4H", "1D": "1D", "1W": "1W",
+          "1M": "1M"}
 
 
 def normalize_timeframe(tf: str) -> str:
-    """"D" and "W" are the library's short spellings of "1D" and "1W"."""
-    tf = {"D": "1D", "W": "1W"}.get(tf, tf)
+    """"D", "W" and "M" are the library's short spellings of "1D", "1W" and "1M"."""
+    tf = {"D": "1D", "W": "1W", "M": "1M"}.get(tf, tf)
     if tf not in TIMEFRAMES:
         raise ValueError(f"unsupported timeframe '{tf}'")
     return tf
@@ -78,6 +80,8 @@ def bucket_ids(time: np.ndarray, tf: str) -> np.ndarray:
     if minutes is not None:
         return time // (minutes * MINUTE)
     session = (new_york_time(time) + 7 * 3600) // DAY       # 17:00 New York starts the next session
+    if tf == "1M":                                          # a session belongs to the day it ends on
+        return session.astype("datetime64[D]").astype("datetime64[M]").astype(np.int64)
     return session if tf == "1D" else (session - 4) // 7    # day 4 (1970-01-05) was a Monday
 
 
@@ -92,10 +96,16 @@ class Series:
         self.first = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]])
         self.stop = np.r_[self.first[1:], len(base)]
         self.full = Bars(
-            base.time[self.first], base.open[self.first],
+            self._times(ids), base.open[self.first],
             np.maximum.reduceat(base.high, self.first), np.minimum.reduceat(base.low, self.first),
             base.close[self.stop - 1], np.add.reduceat(base.volume, self.first),
         )
+
+    def _times(self, ids: np.ndarray) -> np.ndarray:
+        if self.tf != "1M":
+            return self.base.time[self.first]
+        # A month's first session starts the evening before; that time would label March as February.
+        return ids[self.first].astype("datetime64[M]").astype("datetime64[s]").astype(np.int64)
 
     def count_at(self, n: int) -> int:
         """How many bars have started once the first `n` base bars are known."""

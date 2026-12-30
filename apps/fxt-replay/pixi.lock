@@ -1279,6 +1279,7 @@ packages:
   requires_dist:
   - fxt-charts
   - fxt-lake
+  - fxt-shell
   - numpy>=2.5,<3
   - polars>=2.1.0,<3
   - pydantic>=2.14.4,<3

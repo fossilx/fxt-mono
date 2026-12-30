@@ -1,6 +1,6 @@
 # fxt-replay: notes for Claude
 
-Read `SPEC.md` first and use its words. Built so far: `trading/`, `sources/` and `sessions/`. No screens yet.
+Read `SPEC.md` first and use its words. Built so far: everything up to step 3 of its section 8. `pixi run app` starts it.
 
 ```
 src/fxtreplay/trading/     no Qt, no files, no charts, no other fxt- package
@@ -19,6 +19,14 @@ src/fxtreplay/sessions/    no Qt
     folder.py     SessionFolder: list, create, duplicate, delete
     data.py       a source cut to the session's dates, for the charts and for the engine
     replay.py     ReplaySession: file + data + ReplayFeed + TradeEngine. Screens talk to this.
+src/fxtreplay/app.py       ReplayApp: what the home screen does with sources and sessions; no Qt
+src/fxtreplay/qt/
+    main.py       builds the window; home.py: `home` in QML, holds the open session
+    session.py    SessionBridge: trades and account for QML, their lines on the charts
+    ticket.py     the order being prepared, with its draft lines; player.py: the clock's controls
+    text.py       how prices, sizes and money are written
+    qml/          Main, HomeScreen, SessionScreen and their parts
+tests/ui.py                runs the window offscreen, with a mouse; test_window.py uses it
 ```
 
 - `trading/` must work without the app: a backtest will drive it. Nothing in it may import from the rest.
@@ -34,6 +42,9 @@ src/fxtreplay/sessions/    no Qt
 - Before going back, ask the user if `session.undone_by(clock)` isn't empty (`feed.previous(tf)` tells where
   `step_back` will go).
 - Only traded symbols, and the pairs that convert their money, get every bar. Moving a year with three open
-  trades takes about 10 s, so a screen should cut long moves into pieces and show progress.
+  trades takes about 10 s, so `Player` cuts long moves into pieces.
+- Lists that change every step are given to QML as ids plus a map (`openIds`, `openTrades`), so rows and a
+  button being pressed survive. Don't bind a Repeater to a list that is rebuilt every step.
+- A session's screen gets its bridge once and goes before the bridge does (`HomeBridge.closeSession`).
 - A change to the tables in `file.py` needs a higher `SCHEMA` and code that upgrades older files.
 - 4-space indentation.

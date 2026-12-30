@@ -93,7 +93,7 @@ class Player(QObject):
 
     @Property("QVariantList", constant=True)
     def steps(self) -> list:
-        return [{"value": k, "label": LABELS[k]} for k in self._feed.timeframes if k != "1W"]
+        return [{"value": k, "label": LABELS[k]} for k in self._feed.timeframes if k not in ("1W", "1M")]
 
     @Property(str, notify=settingsChanged)
     def step(self) -> str:

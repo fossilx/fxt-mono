@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from fxtcharts import ReplayFeed
 
 from ..sources import Source, SourceError
-from ..trading import Event, Tick, TradeEngine, TradingError, conversion_symbols
+from ..trading import Event, Tick, TradeEngine, TradingError, conversion_symbols, missing_rates
 from .data import SessionData
 from .file import SessionFile
 
@@ -87,9 +87,14 @@ class ReplaySession:
 
     def missing_rates(self) -> list[str]:
         """Currencies that can't be converted: trading them needs a fixed rate."""
-        home, every = self.spec.account.currency, list(self.engine.instruments.values())
-        found = {c for i in every for c in (i.base, i.quote) if conversion_symbols(every, c, home) is None}
-        return sorted(found - self.spec.account.fixed_rates.keys())
+        account = self.spec.account
+        return [c for c in missing_rates(self.engine.instruments.values(), account.currency)
+                if c not in account.fixed_rates]
+
+    @property
+    def exposed(self) -> bool:
+        """Whether a trade or order is open, so every bar has to be looked at."""
+        return bool(self.engine.open_trades or self.engine.orders)
 
     # ------------------------------------------------------------------ the clock
 

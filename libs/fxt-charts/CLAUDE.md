@@ -26,5 +26,5 @@ tests/driver.py   runs the demo and evaluates JavaScript in its page
 - Keep the filter for repeated mouse moves in `app.js` ahead of every other mouse handler. Without it a
   resting mouse makes the page redraw forever (`tests/test_mouse.py`).
 - Vela's docs ship in `web/node_modules/@luxalgo/vela/docs` after `npm install`.
-- Timeframe keys are Vela's: minutes as "1".."240", then "1D", "1W".
+- Timeframe keys are Vela's: minutes as "1".."240", then "1D", "1W", "1M" (a month; "1" is a minute).
 - 4-space indentation everywhere (Python, QML, JS).

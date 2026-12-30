@@ -30,4 +30,5 @@ FXTLAKE_DATA = "$PIXI_PROJECT_ROOT/../../data"
 default = { features = ["dev"], solve-group = "default" }
 
 [tasks]
+app = "python -m fxtreplay"
 test = "pytest -q"

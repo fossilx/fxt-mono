@@ -1,8 +1,13 @@
+import os
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import polars as pl
 import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if hasattr(os, "geteuid") and os.geteuid() == 0:            # Chromium won't sandbox as root (CI, containers)
+    os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 from fxtlake.derived.bars import ticks_to_bars
 

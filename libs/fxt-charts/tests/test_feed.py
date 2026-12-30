@@ -53,7 +53,7 @@ def test_daily_and_weekly_sessions(feed):
 @pytest.mark.parametrize("step", ["1", "15", "240", "1D"])
 def test_updates_rebuild_the_same_bars(feed, step):
     """Applying each step's changes gives exactly what a fresh load gives."""
-    held = {tf: {r[0]: r for r in feed.bars("EURUSD", tf).rows()} for tf in ("5", "60", "240", "1D", "1W")}
+    held = {tf: {r[0]: r for r in feed.bars("EURUSD", tf).rows()} for tf in ("5", "60", "240", "1D", "1W", "1M")}
     for _ in range(40):
         before = feed.cursor
         feed.step(step)
@@ -106,7 +106,7 @@ class Hourly:
 
 def test_a_coarse_source_limits_timeframes_and_steps(source):
     feed = ReplayFeed(Hourly(source), ts(2025, 3, 12, 12, 0))
-    assert feed.timeframes == ["60", "240", "1D", "1W"]
+    assert feed.timeframes == ["60", "240", "1D", "1W", "1M"]
     with pytest.raises(ValueError):
         feed.bars("EURUSD", "15")
     fine = ReplayFeed(source, feed.cursor)
@@ -150,3 +150,16 @@ def test_previous_tells_where_step_back_goes(source):
     for tf in ("1", "60", "1D"):
         where = feed.previous(tf)
         assert where < feed.cursor and feed.step_back(tf) == where
+
+
+def test_months_are_calendar_months_of_whole_sessions(source):
+    feed = ReplayFeed(source)
+    days, months = feed.bars("EURUSD", "1D"), feed.bars("EURUSD", "1M")
+    assert len(months) == 25                                        # 2024, 2025, and the evening of 31 December 2025
+    march = int(np.searchsorted(months.time, ts(2024, 3, 1)))
+    assert months.time[march] == ts(2024, 3, 1)
+    # Friday 1 March began on Thursday evening; Easter Monday's session began on 31 March and is April's.
+    inside = (days.time >= ts(2024, 2, 29, 22)) & (days.time < ts(2024, 3, 31, 21))
+    assert inside.sum() == 21
+    assert (months.open[march], months.close[march]) == (days.open[inside][0], days.close[inside][-1])
+    assert (months.high[march], months.low[march]) == (days.high[inside].max(), days.low[inside].min())
