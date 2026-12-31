@@ -19,6 +19,7 @@ from .spec import SessionSpec, symbol_id
 
 DAY = 86_400
 _BEFORE = 10 * DAY                    # enough to have a price at replay-start, even after holidays
+_CLOSED = 30 * 60                     # seconds without prices that mean a closed market, not a quiet one
 _NOTHING = Bars(np.empty(0, np.int64), *(np.empty(0) for _ in range(5)))
 
 
@@ -164,6 +165,18 @@ class SessionData:
         """The last price known at `clock`."""
         q, n = self._load(id), self._finished(id, clock)
         return Quote(float(q.bid.close[n - 1]), float(q.ask.close[n - 1])) if n else None
+
+    def next_price(self, id: str, clock: int) -> int | None:
+        """When the market is closed at `clock`: when its next price is known, 0 if never. None while it is open.
+
+        The gaps in the prices tell, so breaks, weekends and holidays are right for every symbol and source.
+        """
+        time, resolution = self._load(id).time, self.symbols[id].resolution
+        n = self._finished(id, clock)
+        last = int(time[n - 1]) + resolution if n else 0
+        if n == len(time):
+            return 0 if clock - last >= _CLOSED else None
+        return int(time[n]) + resolution if int(time[n]) - last >= _CLOSED else None
 
     def finished(self, id: str, after: int, clock: int, *, last_only: bool = False) -> list[PriceBar]:
         """The bars completed after `after` and up to `clock`, or just the newest of them."""

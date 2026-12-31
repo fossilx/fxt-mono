@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from conftest import LAKE_START
 from fxtreplay.sessions import AccountChoice, ReplaySession, SessionError, SessionFile, SessionFolder, SessionSpec
-from fxtreplay.sources import SourceConfig, SourceError
+from fxtreplay.sources import Prices, QuoteBars, SourceConfig, SourceError
 from fxtreplay.sources.lake import LakeParams, LakeSource
 from fxtreplay.sources.synthetic import Synthetic, SyntheticParams
 from fxtreplay.trading import EntryType, Kind, Reason, Side, TradingError
@@ -281,6 +281,50 @@ def test_dates_the_source_lacks(folder, prices):
     long_ago = spec(start=START - 5000 * DAY, end=START - 4900 * DAY)
     with pytest.raises(SourceError, match="GBPUSD, EURUSD"):
         ReplaySession(folder.create(long_ago), prices)
+
+
+# ---------------------------------------------------------------- closed markets
+
+class WithBreak(Synthetic):
+    """GBPUSD rests from 17:00 to 18:00 UTC, like gold does in New York, and has a quiet spell of 20 minutes."""
+
+    def quotes(self, symbol, start, end):
+        q = super().quotes(symbol, start, end)
+        if symbol != "GBPUSD":
+            return q
+        minute = q.time // 60 % 1440
+        open_ = (minute // 60 != 17) & ~((minute >= 600) & (minute < 620))
+        return QuoteBars(q.time[open_], *(Prices(*(p[open_] for p in side)) for side in (q.bid, q.ask)))
+
+
+def test_a_closed_market(folder):
+    s = ReplaySession(folder.create(spec()), {"made-up": WithBreak("Made-up prices", SyntheticParams())})
+    gold, euro, resolution = "made-up:GBPUSD", "made-up:EURUSD", 60
+    assert s.data.symbols[gold].resolution == resolution
+    at = lambda hour, minute=0: s.feed.seek(START - 8 * 3600 + hour * 3600 + minute * 60)      # noqa: E731
+    at(10, 10)
+    assert s.closed(gold) == ""                                      # quiet, not closed
+    at(16, 59)
+    with s.trading(gold) as e:
+        first = e.open_trade(gold, Side.BUY, 2000)
+    for hour, minute in ((17, 0), (17, 30), (18, 0)):                # at 18:00 the last price is still the old one
+        at(hour, minute)
+        assert s.closed(gold) == "The market for GBPUSD is closed. Its next price comes on Mon 03 Mar, 18:01 UTC."
+        assert s.closed(euro) == ""
+        with s.trading(gold, euro) as e:
+            for act in (lambda: e.open_trade(gold, Side.BUY, 1000), lambda: e.close_trade(first.id)):
+                with pytest.raises(TradingError, match="GBPUSD is closed"):
+                    act()
+            price = e.quote(gold).bid
+            e.change_trade(first.id, stop=round(price - 0.01 - hour / 1e5 - minute / 1e6, 5))
+            e.cancel_order(e.place_order(gold, Side.BUY, EntryType.LIMIT, 1000, round(price - 0.02, 5)).id)
+            e.close_trade(e.open_trade(euro, Side.SELL, 1000).id)
+    at(18, 1)
+    with s.trading(gold) as e:
+        e.close_trade(first.id)
+    s.feed.seek(START + 5 * DAY)                                     # Saturday
+    assert "Sun 09 Mar" in s.closed(euro) or "Mon 10 Mar" in s.closed(euro)
+    s.close()
 
 
 # ---------------------------------------------------------------- on a lake

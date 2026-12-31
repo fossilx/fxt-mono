@@ -197,6 +197,8 @@ class Ticket(QObject):
                 out["ratio"] = f"1 : {gain / loss:.2f}"
             if units <= 0:
                 out["problem"] = "The size is too small."
+            elif self._price is None and (why := s.closed(self._symbol)):
+                out["problem"] = f"{why} An order at a price can be placed."
         except TradingError as exc:
             out["problem"] = str(exc)
         return out

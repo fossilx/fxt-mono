@@ -288,6 +288,8 @@ class SessionBridge(QObject):
             return out | {"problem": "Type a size in lots."}
         if units > t.open_units:
             return out | {"problem": f"Only {size_text(self._session, t.symbol, t.open_units)} are open."}
+        if why := self._session.closed(t.symbol):
+            return out | {"problem": why}
         profit = self._session.engine.profit_of(t) * units / t.open_units
         return out | {"size": size_text(self._session, t.symbol, units), "profit": money(profit, signed=True)}
 

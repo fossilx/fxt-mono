@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 
 from fxtcharts import ReplayFeed
 
@@ -29,7 +30,7 @@ class ReplaySession:
         self.warning = " ".join(self.data.problems) or None     # for the user; the session goes on
         clock = file.clock // 1000
         self.feed = ReplayFeed(self.data, clock, first=self.spec.start)
-        self.engine = TradeEngine(self.spec.account.spec(), self.data.trading_instruments(), ticks=self._ticks,
+        self.engine = TradeEngine(self.spec.account.spec(), self.data.trading_instruments(), ticks=self._ticks, closed=self.closed,
                                   events=file.events(), next_id=file.next_id)
         self._listeners: list[Callable[[], None]] = []
         self._stop = self.feed.listen(self._moved)      # before any chart, so fills are ready when they draw
@@ -50,6 +51,16 @@ class ReplaySession:
         except SourceError as exc:                      # the bars will do; don't stop halfway a move
             self.warning = f"{exc} Fills use the bars instead."
             return None
+
+    def closed(self, symbol: str) -> str:
+        """Why nothing can be traded at the market now, "" while it is open."""
+        at = self.data.next_price(symbol, self.feed.cursor)
+        if at is None:
+            return ""
+        name = symbol.rpartition(":")[2]
+        if not at:
+            return f"{name} has no more prices in this session."
+        return f"The market for {name} is closed. Its next price comes on {datetime.fromtimestamp(at, UTC):%a %d %b, %H:%M} UTC."
 
     def close(self) -> None:
         self._stop()

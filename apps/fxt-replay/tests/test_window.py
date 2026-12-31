@@ -660,3 +660,34 @@ def test_choosing_the_symbol_of_a_trade(ui):
     ui.click("stepForward")
     ui.settle()
     assert engine(ui).open_stats().trades + len(engine(ui).closed_trades) == 3
+
+
+def test_a_closed_market(ui):
+    session = ui.s._session
+    friday = 1741384800                                                          # 7 March 2025, 22:00 UTC
+    ui.s.charts.activeChart("made-up:EURUSD", "60")
+    session.feed.seek(friday + 3600)
+    ui.settle()
+    problem = ui.s.ticket.view["problem"]
+    assert "EURUSD is closed" in problem and "09 Mar" in problem
+    trade, = engine(ui).open_trades
+    ui.click("placeTrade")
+    assert "GBPUSD is closed" in ui.s.closeTrade(trade.id, "0.1", "") and engine(ui).open_trades == [trade]
+    ui.click("atPrice")
+    assert ui.s.ticket.view["problem"] == ""
+    ui.click("placeTrade")
+    assert len(engine(ui).orders) == 1
+    session.feed.seek(friday + 3 * 86400)
+    ui.settle()
+    assert ui.s.ticket.view["problem"] == ""
+
+
+def test_closing_the_session_from_the_menu(ui):
+    ui.wait(100)
+    assert ui.s is not None
+    w = ui.shell.window
+    QTest.keyClick(w, Qt.Key.Key_F, Qt.KeyboardModifier.AltModifier)
+    ui.wait(200)
+    QTest.keyClick(w, Qt.Key.Key_C)
+    ui.wait(400)
+    assert ui.s is None and ui.shows("newSession")

@@ -94,6 +94,11 @@ notes. Trades also have tags.
    counts. A target that may have been reached before the entry doesn't; the trade stays open, flagged.
 7. An order that fills already past its own stop closes at once at the market's price.
 
+**Closed markets.** Nothing can be opened or closed at the market while a symbol's market is closed, and the
+message says when its next price comes. Orders at a price, stops and targets can still be set. Half an hour
+or more without prices counts as closed, so the hours come from the source itself: weekends, holidays and gold's daily
+break need no calendar. After a break, trading starts when the first bar is over, since only then is a price known.
+
 **Opposite trades** on the same symbol are blocked, as US forex brokers generally do. Pending orders in
 both directions are allowed (a breakout pair), but one that is reached while an opposite trade is open is
 cancelled.

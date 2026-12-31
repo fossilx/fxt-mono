@@ -10,7 +10,7 @@ A strategy can drive it the same way a user does.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, replace
 from itertools import groupby
 from types import EllipsisType
@@ -31,8 +31,10 @@ KEEP = ...                                          # "leave this as it is", sin
 
 class TradeEngine:
     def __init__(self, account: AccountSpec, instruments: Iterable[Instrument], *,
-                 ticks: TickLoader | None = None, events: Iterable[Event] = (), next_id: int = 1):
-        """`events` and `next_id` restore a saved session; call `rewind(now, quotes)` after to set its prices."""
+                 ticks: TickLoader | None = None, closed: Callable[[str], str] | None = None,
+                 events: Iterable[Event] = (), next_id: int = 1):
+        """`closed` says why a symbol can't be traded at the market now, or "" if it can.
+        `events` and `next_id` restore a saved session; call `rewind(now, quotes)` after to set its prices."""
         self.account = account
         self.instruments = {i.symbol: i for i in instruments}
         self.quotes: dict[str, Quote] = {}
@@ -40,6 +42,7 @@ class TradeEngine:
         self.events: list[Event] = list(events)
         self.next_id = next_id                      # never goes back, so ids stay unique after a rewind
         self._ticks = ticks
+        self._closed = closed
         self.revision = 0                           # changes whenever the events do
         self._time = 0                              # when the bar being run becomes known
         self._rates = Rates(account, self.instruments, self.quotes)
@@ -132,6 +135,7 @@ class TradeEngine:
                    trail: Price = None, tags: Sequence[str] = (), note: str = "") -> Trade:
         """A market order: fills now, at the current ask for a buy or bid for a sell."""
         quote = self.quote(symbol)
+        self._check_market(symbol)
         self._check_units(units)
         if any(t.side is not side for t in self._state.open_trades(symbol)):
             raise TradingError(f"There is an open trade in the other direction on {self.instruments[symbol].name}. Close it first.")
@@ -197,6 +201,7 @@ class TradeEngine:
         self._check_units(units)
         if units > trade.open_units:
             raise TradingError(f"Only {trade.open_units:,} units are still open.")
+        self._check_market(trade.symbol)
         self._close(trade, units, self.quote(trade.symbol).to_close(trade.side), Reason.USER, self.now, note=note)
         return self.trade(trade_id)
 
@@ -418,6 +423,10 @@ class TradeEngine:
         if symbol not in self.instruments:
             raise TradingError(f"This session has no symbol {symbol}.")
         return self.instruments[symbol]
+
+    def _check_market(self, symbol: str) -> None:
+        if self._closed and (why := self._closed(symbol)):
+            raise TradingError(why)
 
     def _open_trade(self, trade_id: int) -> Trade:
         trade = self.trade(trade_id)

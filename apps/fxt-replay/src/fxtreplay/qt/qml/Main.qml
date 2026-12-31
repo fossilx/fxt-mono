@@ -13,9 +13,11 @@ Item {
             title: "&File"
             Action { text: "&New session…"; shortcut: "Ctrl+N"; enabled: win.modalStack.length === 0; onTriggered: homeScreen.newSession() }
             Action { text: "&Reference symbols…"; enabled: root.inSession && win.modalStack.length === 0; onTriggered: homeScreen.changeSymbols(home.current.slug) }
-            Action { text: "&Close session"; shortcut: "Ctrl+W"; enabled: root.inSession && win.modalStack.length === 0; onTriggered: home.closeSession() }
             AppMenuSeparator {}
             AppMenuItem { action: win.actions.preferences }
+            AppMenuSeparator {}
+            Action { text: "&Close session"; shortcut: "Ctrl+W"; enabled: root.inSession && win.modalStack.length === 0; onTriggered: home.closeSession() }
+            AppMenuSeparator {}
             AppMenuItem { action: win.actions.quit }
         }
         AppMenu {
